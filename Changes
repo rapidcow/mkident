@@ -1,7 +1,7 @@
 Revision history for mkident
 
 
-0.00_00  2026-12-29  RC
+0.00_00  2026-12-29  AI
     + mkident: access and modify revision identity
     + git-mkident: mkident with git variables, for the
       work tree, the index and HEAD
