@@ -1,3 +1,6 @@
+Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
+
+--prompt
 oh fair! that shorthand was for parse(1) :P
 
 -a should modify the existing index, btw. (after all files are updated successfully of course, but it should nonetheless update the index.) i don't know if you did that...
@@ -5,5 +8,3 @@ oh fair! that shorthand was for parse(1) :P
 also, technically let's drop -l. it doesn't make sense to me. >:x i was originally planning that if you want to print multiple fields, you would use -x Id.date -x Id.time -x Id.zone -040. but that can just be done with -x Id.datetime.
 
 i meant to say that .name[:-1] is dirname lol, that was not dirname :P
-
-Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
