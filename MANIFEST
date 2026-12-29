@@ -1,0 +1,7 @@
+MANIFEST                This list of files
+Changes
+Makefile.PL
+README
+lib/RdKw/Rev/Ident.pm
+script/mkident
+t/00-load.t

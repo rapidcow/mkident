@@ -1,0 +1,18 @@
+#!perl
+# $Id: mkident v0.00_00 2026-12-29 08:00:30 -0600 rapidcow $
+
+use 5.008;
+use strict;
+use warnings;
+
+use version 0.9913;
+our $VERSION = '0.00_00';
+$VERSION = version->parse($VERSION);
+
+=head1 NAME
+
+mkident - modify revision identity
+
+=cut
+
+use RdKw::Rev::Ident;
