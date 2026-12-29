@@ -3,6 +3,15 @@ Changes
 Makefile.PL
 README
 lib/RdKw/Rev/Ident.pm
+lib/RdKw/Rev/Ident/App.pm
+lib/RdKw/Rev/Ident/Git.pm
+lib/RdKw/Rev/Ident/Output.pm
 script/git-mkident
 script/mkident
 t/00-load.t
+t/git-mkident.t
+t/ident.t
+t/mkident.t
+t/output.t
+t/lib/E2E.pm
+t/lib/TestPaths.pm

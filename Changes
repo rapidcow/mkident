@@ -1,5 +1,11 @@
 Revision history for mkident
 
 
-0.00_00  2026-12-??  ???
-    ???
+0.00_00  2026-12-29  RC
+    + mkident: access and modify revision identity
+    + git-mkident: mkident with git variables, for the
+      work tree, the index and HEAD
+    + RdKw::Rev::Ident: parse and format $Keyword$ values
+    + RdKw::Rev::Ident::App: the mkident command
+    + RdKw::Rev::Ident::Git: the git-mkident command
+    + RdKw::Rev::Ident::Output: atomic file replacement
