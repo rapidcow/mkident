@@ -1,0 +1,77 @@
+--prompt
+
+hi
+
+could you take a look at this :,) as we've discussed.... (with a different claude, but well.)
+
+it's just the synopsis. very barebones.
+
+if you can, take a look at siteconf... the conventions there very much apply here too.
+
+since this is about revision identity, i have a few things i think you could try to see if you can follow:
+
+* use "claude" for the user string (usually that's enough.)
+* use "-0000" for time zone.
+* skip revision string for test files (t/*.t) since they are not installed anyways. (xt/*.t are the ones you can dismiss, since some of them were copied around)
+* you may not control so much the way you commit; it's fine. i can rewrite them anyways.
+
+
+another thing: regarding -C specifically, you parse it with I18N::CodeSets. the module is in siteconf/codesets which you need to install... we don't need dependencies from any other siteconf module (not even textdomain since we're not translating anything yet. just a quick good-enough script for me is enough :] for now)
+
+another^2 thing: siteconf/siteconf/t tests the siteconf script. i'm not sure how it does it... but the script-finding is abstracted away in a lib/Tool.pm anyways. you can imitate that style.
+
+siteconf has histories of changelog before the prototype came out; i think we should do the opposite here. it's enough to leave the changelog very terse, like:
+
+* + mkident
+* + git-mkident: (and a short description)
+* + RdKw::Rev::Ident:: (whatever module you decide to add)
+
+
+don't need to worry too much about POD coverage either, just ensure the MANIFEST is up-to-date. (*do* write some sect-1 man page though! that is something i would want to read :)
+
+another thing btw: even though normally codesets uses locale encoding for stdout, don't here. stdout and stdin are always UTF-8. but do it afterwards... something like:
+
+
+# For $stdio (qw( stdin stdout ))...
+if (defined $cs->$stdio
+    && $cs->$stdio ne Encode::find_encoding('ASCII')
+    && $cs->$stdio ne Encode::find_encoding('UTF-8'))
+{
+    warn $cs->tagmsg($prog => $cs->tagmsg(W => "$stdio has..."));
+    $cs->$stdio(1);  # enable UTF-8
+}
+(ascii being a stricter version of UTF-8 is acceptable.)
+
+oh and, on top of that, unless -e is passed, all -x output is Unicode, and all -I input may be UTF-8. (but like all things, -I should be liberal in what it accepts: if it sees Unicode, accept it anyways! :)
+
+for file names that are, say, CJK, it should be possible to do -C 1 or LC_ALL='....UTF-8' so that stdout codeset is UTF-8. in that case the stream may be Unicode (but excluding weird characters like nonbreak space; you can see how escape_deps (i think?) does it in gengenlib. basically excludes unicode space.)
+
+as an extension of regular RCS ident we can also accept unicode file name and text fields. but still with ASCII keyword (even stricter in fact: we only check [A-Za-z]+), ASCII revision string, and ASCII date/time/zone. splitting also happens on [ \t]+, nonbreak space isn't our concern...)
+
+the only characters i am concerned about escaping are:
+
+* all C0 controls (including tab \011), and DEL (basically unprintables)
+* spaces => \040
+* dollar sign itself => \044
+* non-ASCIIs (if stdout is in ASCII mode)
+
+
+(and yeah, this is a really weird case where stdout actually governs the encoding... but i think i can justify that when -o is used :x it's basically > FILE with atomic writes.
+
+oh and a few things i did not mention, uhhhh....
+
+* reject -o FILE and -o - if there is more than one input and -i/-I is used (it's a little bit weird, i think)
+* if -o FILE points to a symlink, replace the target of the symlink.
+* never write a file by chmod-ing it if it is not writable.
+* try not hiding the temp files, when writing things atomically (suffix or prefix is fine. you could imitate how gengenlib's write_file works. but don't use a leading dot...): the user would have to clean up files if that happens though. on SIGINT/SIGHUP/SIGTERM/SIG{__DIE__}, unlink all temporary files.
+* don't use git-commit(1) or git-commit-tree(1) for git-mkident -w (especially when the time zone involes -0000); modify the raw commit object (and strip any signature, if the tree SHA differs in any way.)
+* i should add that there is also a git-mkident -Zac should act like Zulu time... (ac for both author and committer, but -Za only changes the author.) this is not written in the synopsis; i just came up with it.
+   * i should ALSO also add that we do not write -0000 unless %Z reports UTC / UCT (or explicitly reinforced by -Zc.)
+   * on the flip side, -pZac preserves author, committer while treating any occurrence of +0000 as UTC.
+   * -Zac only affects write, not read, via git_HEAD.a.time (unless the commit that git log -1 -- FILE found *is* HEAD).
+   * a lone -Z is just -Zac. (on the other hand, -Zp would be -Z p, which is... well, bad.)
+
+
+that should be it for now....
+
+Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
