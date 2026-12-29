@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 74;
+	plan tests => 76;
 }
 
 $ENV{HOME} = $dir;
@@ -112,13 +112,22 @@ unlink 'untracked';
 my @SET = ('-i', 'Id.datetime:${git_HEAD.a.datetime}', '-i', 'Id.name:${git_name}');
 ok_run('modify the work tree', @SET, $f);
 my $WANT = 'sub\040dir/g 2001-09-08 19:46:40 -0600';
+my $CHANGE = "`$f': Id: \"\" -> \"sub\\\\040dir/g 2001-09-08 19:46:40 -0600\"";
 is(id($f), $WANT, '... has the new value');
 like(status(), qr/\A M /, '... and nothing is staged');
 git('checkout', '--', $f);
 
 spew($f, slurp($f) . "unstaged\n");
-is(ok_run('-an', '-an', @SET, $f), "would write `$f'\nwould write :`$f'\n", '-n says what -a would write');
+is(ok_run('-an', '-an', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\n", '-n says what -a would write');
 is(id($f), undef, '... and writes nothing');
+{
+	my $text = slurp($f);
+	spew($f, "\$Id: old \$\n");
+	is(ok_run('-an', '-an', '-i', 'Id:new', $f),
+		"`$f': Id: old -> new\n:`$f': Id: \"\" -> new\nwould write `$f'\nwould write :`$f'\n",
+		'... and what differs between the places');
+	spew($f, $text);
+}
 spew('other', "staged\n");
 git(qw( add other ));
 ok_run('-a', '-a', @SET, $f);
@@ -132,7 +141,7 @@ git(qw( reset -q --hard ));
 # --- HEAD
 {
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
-	is(ok_run('-wn', '-wn', @SET, $f), "would write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
+	is(ok_run('-wn', '-wn', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
 		'-n says what -w would write');
 	ok_run('-w', '-w', @SET, $f);
 }

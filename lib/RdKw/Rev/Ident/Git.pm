@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:39:01 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:42:51 -0000 claude $
 
 use 5.008;
 use strict;
@@ -361,7 +361,10 @@ sub do_write
 		foreach my $where (@place) {
 			my ($mode, $oid) = $self->_entry($where, $file);
 			my $old = _git('', qw( cat-file blob ), $oid);
-			$new = $self->transform($self->context($file, $old));
+			my $blob = $self->context($file, $old);
+			$blob->{label} = diag($where eq 'index' ? ':%#q' : 'HEAD:%#q',
+				from_bytes($self->_full_name($file)));
+			$new = $self->transform($blob);
 			push @{ $entry{$where} }, [ $mode, $new, $self->_full_name($file) ] if $new ne $old;
 		}
 	}
@@ -371,7 +374,7 @@ sub do_write
 		push @say, map { diag(':%#q', from_bytes($_->[2])) } @{ $entry{index} || [] };
 		push @say, map { diag('HEAD:%#q', from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
 		push @say, 'HEAD' if $entry{HEAD} || $self->{rezone};
-		RdKw::Rev::Ident::App::_would_write(@say);
+		$self->print_dry_run(@say);
 		return;
 	}
 

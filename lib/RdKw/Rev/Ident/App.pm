@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:39:01 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:42:51 -0000 claude $
 
 use 5.008;
 use strict;
@@ -520,6 +520,7 @@ sub transform
 		}
 		@found = sort { $a->{start} <=> $b->{start} } values %found;
 	}
+	$self->_note_changes($ctx, @found) if $self->{opt}->{n};
 	foreach my $k (reverse @found) {
 		my $new = Encode::encode('UTF-8', $k->{new});
 		substr($bytes, $k->{start}, $k->{length},
@@ -553,13 +554,29 @@ sub do_write
 			$opt->{t} ? (mtime => $file) : ());
 	}
 	$_->commit foreach @todo;
-	_would_write(@say) if $opt->{n};
+	$self->print_dry_run(@say) if $opt->{n};
 }
 
-# What -n prints
-sub _would_write
+# Remember what -n prints about the values.  Another copy of the same file with
+# the same change is not worth a line.
+sub _note_changes
 {
-	_print(Encode::encode('UTF-8', join '', map { "would write $_\n" } @_));
+	my ($self, $ctx, @found) = @_;
+	my $label = defined $ctx->{label} ? $ctx->{label} : diag('%#q', $ctx->{file});
+	foreach my $k (@found) {
+		my $old = from_bytes($k->{value});
+		next if $old eq $k->{new};
+		my $change = diag('%s: %#Q -> %#Q', $k->{key}, $old, $k->{new});
+		next if $self->{noted}->{ $ctx->{file} }->{$change}++;
+		push @{ $self->{changes} }, "$label: $change";
+	}
+}
+
+sub print_dry_run
+{
+	my ($self, @files) = @_;
+	_print(Encode::encode('UTF-8', join '', map { "$_\n" }
+		@{ $self->{changes} || [] }, map { "would write $_" } @files));
 }
 
 =head1 SEE ALSO

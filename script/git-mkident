@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 20:39:01 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-29 20:42:51 -0000 claude $
 
 use 5.008;
 use strict;
@@ -100,7 +100,8 @@ replaces the last commit, as C<git commit --amend> does.  See L</REWRITING HEAD>
 =item B<-n>
 
 As in L<mkident(1)>, print what would be written.  C<:path> is a file in the index,
-C<HEAD:path> is a file in HEAD, and C<HEAD> is the commit.
+C<HEAD:path> is a file in HEAD, and C<HEAD> is the commit.  A value that changes in the
+same way in several of these places is printed once.
 
 =item B<-p>
 

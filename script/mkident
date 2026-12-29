@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:39:01 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-29 20:42:51 -0000 claude $
 
 use 5.008;
 use strict;
@@ -173,9 +173,13 @@ There, C<-o> requires that there be one input file.
 
 =item B<-n>
 
-In modify mode, print the files that would be written, one per line, and write
-nothing.  A file whose contents would not change is not printed.  Values are still
-read and checked, but whether the files are writable is not.
+In modify mode, write nothing.  Print the old and the new value of each keyword that
+would change, and then the files that would be written:
+
+    foo.c: Id: "foo.c v1 2026-12-29 08:35:28 -0600 me" -> "foo.c v2 2026-12-29 08:35:28 -0600 me"
+    would write foo.c
+
+Values are read and checked as usual, but whether the files are writable is not.
 
 =item B<-t>
 
