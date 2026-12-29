@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:19:00 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-29 20:29:28 -0000 claude $
 
 use 5.008;
 use strict;
@@ -15,7 +15,7 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file [-t]]
+    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file]
             [-x keyword]... [-X keyword]... [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
@@ -173,7 +173,7 @@ There, C<-o> requires that there be one input file.
 
 =item B<-t>
 
-Copy the modification time of the input file to the output file.
+In modify mode, copy the modification time of the input file to the output file.
 
 =item B<-x> I<keyword>
 

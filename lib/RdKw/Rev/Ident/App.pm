@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:19:00 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:29:28 -0000 claude $
 
 use 5.008;
 use strict;
@@ -85,7 +85,7 @@ sub usage
 	my ($class, $prog) = @_;
 	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
-usage: $prog $common [-o -|-o file [-t]] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-t] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
@@ -211,10 +211,11 @@ sub check_opts
 			and _usage('the file should have a name, since the values come from the standard input');
 	}
 	if ($opt->{t}) {
-		my $to = defined $opt->{o} ? $opt->{o} : $self->{write} ? $files[0] : '-';
-		$to eq '-' and _usage('-t should have an output file');
-		(grep { $_ eq '-' } @files) || (defined $opt->{o} && @files > 1)
-			and _usage('-t should have one named input file');
+		$self->{write} or _usage('-t should have -i or -I');
+		defined $opt->{o} && $opt->{o} eq '-'
+			and _usage('-t should have an output file');
+		grep { $_ eq '-' } @files
+			and _usage('-t should have named input files');
 	}
 }
 
@@ -379,7 +380,7 @@ sub do_read
 
 	my $o = $self->{opt}->{o};
 	if (defined $o && $o ne '-') {
-		$self->stage($o, $out, $self->{opt}->{t} ? (mtime => $files[0]) : ())->commit;
+		$self->stage($o, $out)->commit;
 	} else {
 		_print($out);
 	}
