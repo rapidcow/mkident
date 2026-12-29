@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 58;
+use Test::More tests => 65;
 
 use Encode qw( encode );
 use FindBin;
@@ -37,12 +37,12 @@ my $TEXT = "/* \$Id: $ID \$ */\n\xff \$Rev: 5 \$\n";
 spew('a.c', $TEXT);
 
 # --- access mode
-is_run([ 'a.c' ], '', "Id: $ID\nRev: 5", 'the default is -X ""');
-is_run([ '-lx', '', 'a.c' ], '', "$ID\n5\n", '-x "" and -l');
-is_run([ qw( -X -- a.c ) ], '', "Id: $ID\nRev: 5", '-X without a keyword');
-is_run([ qw( -0lx Id.name[-1] -XRev a.c ) ], '', "a.c\0Rev: 5\n", '-0 and -l');
-is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-', 'files, in order');
-is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', 'a.c=v1', 'a template');
+is_run([ 'a.c' ], '', "Id: $ID\nRev: 5\n", 'the default is -X ""');
+is_run([ '-x', '', 'a.c' ], '', "$ID\n5\n", '-x ""');
+is_run([ qw( -X -- a.c ) ], '', "Id: $ID\nRev: 5\n", '-X without a keyword');
+is_run([ qw( -0x Id.name[-1] -XRev a.c ) ], '', "a.c\0Rev: 5\0", '-0');
+is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-:', 'files, in order');
+is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', "a.c=v1\n", 'a template');
 fails([ qw( -072 -x Id.time a.c ) ], '', qr/should not contain the separator \\072/, 1, 'a value with the separator');
 fails([ qw( -x Nope a.c ) ], '', qr/`a\.c' should have the keyword \$Nope\$/, 1, 'a missing keyword');
 fails([ qw( -x Id -i Rev:1 a.c ) ], '', qr/^usage:/m, 2, '-x and -i');
@@ -68,7 +68,7 @@ is_run([ qw( -i Id.version -i Id.user ) ], "v3\nme\n\$Id: x \$\n",
 is_run([ qw( -I Id.version b.c ) ], "Id.version: v4\n", '', '-I');
 like(slurp('b.c'), qr/x v4 /, '... removes the prefix');
 fails([ qw( -I Id.version b.c ) ], "Rev: v5\n", qr/should start with/, 1, '-I with another prefix');
-fails([ qw( -li Id.version -i Id.user b.c ) ], "v5\n", qr/should have a value for `Id\.user'/, 1, 'too few records');
+fails([ qw( -i Id.version -i Id.user b.c ) ], "v5\n", qr/should have a value for `Id\.user'/, 1, 'too few records');
 {
 	spew('c.c', '$Id: $ $Rev: $');
 	my ($all) = mkident('', '-x', '', 'a.c');
@@ -86,15 +86,23 @@ fails([ qw( -li Id.version -i Id.user b.c ) ], "v5\n", qr/should have a value fo
 	fails([ qw( -i Id:x -o out ), @f ], '', qr/^usage:/m, 2, '-o with two files to modify');
 }
 
+{
+	spew('f3', '$Id: x $');
+	is_run([ qw( -x Id.version f3 ) ], '', "\n", 'an empty value is a record');
+	is_run([ qw( -i Id.version f1 ) ], "\n", '', '... that can be read');
+	like(slurp('f1'), qr/\$Id: - 1970/, '... and clears the field');
+	fails([ qw( -l f1 ) ], '', qr/unknown option `-l'/, 2, 'there is no -l');
+}
+
 # --- encoding
 is_run([ qw( -C1 -i ), 'Id.name:炒 飯', 'b.c' ], '', '', 'a Unicode name');
-is_run([ qw( -C1 -x Id.name b.c ) ], '', '炒\040飯', '... is printed as it is');
-is_run([ qw( -x Id.name b.c ) ], '', '\347\202\222\040\351\243\257', '... or escaped in ASCII');
-is_run([ qw( -ex Id.name b.c ) ], '', '炒 飯', '... or decoded with -e');
+is_run([ qw( -C1 -x Id.name b.c ) ], '', "炒\\040飯\n", '... is printed as it is');
+is_run([ qw( -x Id.name b.c ) ], '', "\\347\\202\\222\\040\\351\\243\\257\n", '... or escaped in ASCII');
+is_run([ qw( -ex Id.name b.c ) ], '', "炒 飯\n", '... or decoded with -e');
 is((mkident('', qw( -C stdout:latin1 -x Rev a.c )))[1],
 	"mkident: W: stdout is always UTF-8 or ASCII; ignoring iso-8859-1\n", 'stdout in Latin-1');
 {
 	my ($bytes) = ("x \xff\\101");
 	mkident($bytes, qw( -ei Id.name b.c ));
-	is((mkident('', qw( -ex Id.name b.c )))[0], $bytes, 'any bytes come back with -e');
+	is((mkident('', qw( -ex Id.name b.c )))[0], "$bytes\n", 'any bytes come back with -e');
 }

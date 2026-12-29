@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 73;
+	plan tests => 74;
 }
 
 $ENV{HOME} = $dir;
@@ -36,6 +36,7 @@ sub mkident { capture('', $^X, $script, @_); }
 sub value
 {
 	my ($out, $err, $status) = mkident('-x', @_);
+	chomp $out;
 	$status eq '0' ? $out : "error: $err";
 }
 sub ok_run
@@ -118,7 +119,10 @@ git('checkout', '--', $f);
 spew($f, slurp($f) . "unstaged\n");
 is(ok_run('-an', '-an', @SET, $f), "would write `$f'\nwould write `:$f'\n", '-n says what -a would write');
 is(id($f), undef, '... and writes nothing');
+spew('other', "staged\n");
+git(qw( add other ));
 ok_run('-a', '-a', @SET, $f);
+is(git('show', ':other'), 'staged', '... keeps what else is staged');
 is(id($f), $WANT, '-a modifies the work tree');
 is(blob_id(":$f"), $WANT, '... and the index');
 unlike(git('show', ":$f"), qr/unstaged/, '... but does not stage other changes');

@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:19:00 -0000 claude $
 
 use 5.008;
 use strict;
@@ -83,7 +83,7 @@ sub _init_std
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-el]';
+	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
 usage: $prog $common [-o -|-o file [-t]] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-t] [-i|-I keyword[:value]]... [--] [file]...
@@ -94,7 +94,7 @@ EOF
 # A usage error is thrown as a reference to its message.
 sub _usage { my $mesg = shift; die \$mesg; }
 
-sub flags { 'elthV'; }
+sub flags { 'ethV'; }
 
 sub new
 {
@@ -375,8 +375,7 @@ sub do_read
 			push @records, $self->_format_record($r, $r->{label}, $value);
 		}
 	}
-	my $out = join $self->{sep}, @records;
-	$out .= "\n" if $self->{opt}->{l} && @records;
+	my $out = join '', map { $_ . $self->{sep} } @records;
 
 	my $o = $self->{opt}->{o};
 	if (defined $o && $o ne '-') {
@@ -417,8 +416,8 @@ sub stage
 # --- modify mode
 
 # Read one record, byte by byte, since what follows may be for someone else:
-# the file to modify, or the next command.  A record without a separator after
-# it is the last one, and may be empty.
+# the file to modify, or the next command.  The end of the input can end the
+# last record, unless it is empty.
 sub _read_record
 {
 	my ($self) = @_;
@@ -433,9 +432,7 @@ sub _read_record
 		$s .= $c;
 	}
 	$self->{eof} = 1;
-	return $s unless $self->{opt}->{l};
-	# With -l, the last record ends with a newline.
-	return ($s =~ s/\n\z//) || length $s ? $s : undef;
+	length $s ? $s : undef;
 }
 
 # Read what -i and -I need from the standard input.  Every file gets the same
@@ -445,8 +442,10 @@ sub read_records
 	my ($self) = @_;
 	if ($self->{all}) {
 		my $in = $self->_read_all(\*STDIN, '-');
-		$in =~ s/\n\z// if $self->{opt}->{l};
-		$self->{records} = [ length $in ? split(/\Q$self->{sep}\E/, $in, -1) : '' ];
+		my @records = split /\Q$self->{sep}\E/, $in, -1;
+		# What follows the last separator is no record if it is empty.
+		pop @records if @records && $records[-1] eq '';
+		$self->{records} = \@records;
 		return;
 	}
 	foreach my $r (@{ $self->{refs} }) {
@@ -490,8 +489,6 @@ sub transform
 	if ($self->{all}) {
 		@found = keywords($bytes);
 		my @records = @{ $self->{records} };
-		# The last separator is optional.
-		pop @records if @records == @found + 1 && $records[-1] eq '';
 		@records == @found
 			or die diag("the standard input should have as many values as %q has keywords (%d); it has %d",
 				$ctx->{file}, scalar @found, scalar @records) . "\n";

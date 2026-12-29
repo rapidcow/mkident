@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-29 20:19:00 -0000 claude $
 
 use 5.008;
 use strict;
@@ -15,19 +15,19 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-    mkident [-C codeset]... [-0[octal]] [-el] [-o -|-o file [-t]]
+    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file [-t]]
             [-x keyword]... [-X keyword]... [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
-    mkident [-C codeset]... [-0[octal]] [-el] [-o -|-o file] [-t]
+    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file] [-t]
             [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
     mkident [options] -i [""] [--] file
     mkident [options] -I [""] [--] file
 
     # Print the identity, or parts of it
-    mkident -lx Id foo.c
-    mkident -lx Id.version -x Id.datetime foo.c
+    mkident -x Id foo.c
+    mkident -x Id.version -x Id.datetime foo.c
 
     # Update the date, and use the file name without its first directory
     mkident -i Id.datetime:2026-12-29T08:35:28Z -i 'Id.name:${_[1:]}' lib/Foo.pm
@@ -138,7 +138,7 @@ C<-x '${_}: ${Id.version}'>.
 
 =head1 OPTIONS
 
-Options come before files, and can be combined (C<-lex Id>).
+Options come before files, and can be combined (C<-ex Id>).
 
 =over
 
@@ -150,17 +150,12 @@ L</CHARACTER ENCODING>.
 
 =item B<-0>[I<octal>]
 
-Separate records by this byte, for example C<-072> for a colon.  C<-0> alone is
+End each record with this byte, for example C<-072> for a colon.  C<-0> alone is
 NUL.  The default is a newline (C<-012>).  It is an error to print a value that
-contains the separator.
+contains this byte.
 
-=item B<-l>
-
-In access mode, print a newline at the end.  Without this option, the output
-ends with the last value.
-
-In modify mode, the standard input ends with a newline which is not part of the
-last value.  This matters if C<-0> is given.
+This also applies to records from the standard input, where the last one can
+end with the input instead.
 
 =item B<-e>
 

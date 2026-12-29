@@ -47,7 +47,7 @@ chmod 0600, 'b';
 mkident(qw( -i Id.version:v4 -o b a ));
 is(mode('b'), '0600', '... but keeps that of a file that exists');
 mkident(qw( -x Id.version -o c a ));
-is(slurp('c'), 'v2', '-o in access mode');
+is(slurp('c'), "v2\n", '-o in access mode');
 is(mode('c'), '0644', '... makes a normal file');
 is(names(), 'a b c', 'no temporary file is left');
 

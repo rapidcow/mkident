@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:19:00 -0000 claude $
 
 use 5.008;
 use strict;
@@ -41,7 +41,7 @@ use RdKw::Rev::Ident::Output;
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-el]';
+	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
 usage: $prog $common [-o -|-o file [-t]] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
@@ -50,7 +50,7 @@ usage: $prog $common [-o -|-o file [-t]] [-x|-X keyword]... [--] [file]...
 EOF
 }
 
-sub flags { 'elthVawnp'; }
+sub flags { 'ethVawnp'; }
 
 # -Z takes nothing but the letters glued to it.
 sub parse_flag

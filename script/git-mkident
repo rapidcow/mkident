@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-29 20:19:00 -0000 claude $
 
 use 5.008;
 use strict;
@@ -22,7 +22,7 @@ git-mkident - git-specific mkident interface
     git mkident -w [-np] -Z[ac]
 
     # When and by whom was this file last modified?
-    git mkident -lx git_HEAD.a.datetime -x git_HEAD.a.name foo.c
+    git mkident -x git_HEAD.a.datetime -x git_HEAD.a.name foo.c
 
     # Update the identity from the last commit that modified the file
     git mkident -i 'Id.datetime:${git_HEAD.a.datetime}' foo.c
@@ -125,7 +125,8 @@ HEAD.  C<-a> and C<-w> modify the keywords in each of them separately.  Changes 
 you have not staged or committed stay that way.  The file must have the keyword in
 each place, or else nothing is written.
 
-The index is replaced atomically, under the same lock that git uses.
+The index is replaced atomically, under the same lock that git uses, once all files
+in the work tree have been replaced.  Its other entries are kept.
 
 =head1 REWRITING HEAD
 
