@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:29:28 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:39:01 -0000 claude $
 
 use 5.008;
 use strict;
@@ -86,7 +86,7 @@ sub usage
 	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
-       $prog $common [-o -|-o file] [-t] [-i|-I keyword[:value]]... [--] [file]...
+       $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
 }
@@ -94,7 +94,7 @@ EOF
 # A usage error is thrown as a reference to its message.
 sub _usage { my $mesg = shift; die \$mesg; }
 
-sub flags { 'ethV'; }
+sub flags { 'ehntV'; }
 
 sub new
 {
@@ -209,6 +209,11 @@ sub check_opts
 			and _usage('-o should have only one file to modify');
 		$self->{all} && $files[0] eq '-'
 			and _usage('the file should have a name, since the values come from the standard input');
+	}
+	if ($opt->{n}) {
+		$self->{write} or _usage('-n should have -i or -I');
+		(defined $opt->{o} ? $opt->{o} eq '-' : grep { $_ eq '-' } @files)
+			and _usage('-n should have an output file');
 	}
 	if ($opt->{t}) {
 		$self->{write} or _usage('-t should have -i or -I');
@@ -528,7 +533,7 @@ sub do_write
 	my ($self, @files) = @_;
 	my $opt = $self->{opt};
 	$self->read_records;
-	my @todo;
+	my (@todo, @say);
 	foreach my $file (@files) {
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
@@ -539,11 +544,22 @@ sub do_write
 		}
 		# There is nothing to do, unless this makes a copy.
 		next if !defined $opt->{o} && $new eq $ctx->{bytes};
+		if ($opt->{n}) {
+			push @say, diag('%#q', $to);
+			next;
+		}
 		push @todo, $self->stage($to, $new,
 			$file ne '-' ? (attrs => $file) : (),
 			$opt->{t} ? (mtime => $file) : ());
 	}
 	$_->commit foreach @todo;
+	_would_write(@say) if $opt->{n};
+}
+
+# What -n prints
+sub _would_write
+{
+	_print(Encode::encode('UTF-8', join '', map { "would write $_\n" } @_));
 }
 
 =head1 SEE ALSO

@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:29:28 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-29 20:39:01 -0000 claude $
 
 use 5.008;
 use strict;
@@ -20,7 +20,7 @@ mkident - access and modify revision identity
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file] [-t]
+    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file] [-nt]
             [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
     mkident [options] -i [""] [--] file
     mkident [options] -I [""] [--] file
@@ -170,6 +170,12 @@ Write to I<file>.  See L</OUTPUT FILES>.  C<-o -> is the standard output, which
 is the default in access mode.  In modify mode, the default is to replace each
 input file, or to write to the standard output if that is the standard input.
 There, C<-o> requires that there be one input file.
+
+=item B<-n>
+
+In modify mode, print the files that would be written, one per line, and write
+nothing.  A file whose contents would not change is not printed.  Values are still
+read and checked, but whether the files are writable is not.
 
 =item B<-t>
 

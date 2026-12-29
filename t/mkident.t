@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 69;
+use Test::More tests => 80;
 
 use Encode qw( encode );
 use FindBin;
@@ -94,6 +94,23 @@ fails([ qw( -i Id.version -i Id.user b.c ) ], "v5\n", qr/should have a value for
 	is_run([ qw( -i Id.version f1 ) ], "\n", '', '... that can be read');
 	like(slurp('f1'), qr/\$Id: - 1970/, '... and clears the field');
 	fails([ qw( -l f1 ) ], '', qr/unknown option `-l'/, 2, 'there is no -l');
+}
+
+# --- dry run
+{
+	spew('n1', '$Id: x v1 $');
+	spew('n 2', '$Id: x v1 $');
+	spew('n3', '$Id: x v2 1970-01-01 00:00:00 -0000 $');
+	my @f = ('n1', 'n 2', 'n3');
+	is_run([ qw( -nI Id.version ), @f ], "Id.version: v2\n", "would write n1\nwould write `n 2'\n",
+		'-n prints the files that would change');
+	is(slurp('n1'), '$Id: x v1 $', '... and writes nothing');
+	is_run([ qw( -nI Id.version:v2 -o new n1 ) ], '', "would write new\n", '-n and -o');
+	ok(!-e 'new', '... does not make the file') or diag slurp('new');
+	fails([ qw( -ni Id.date:x n1 ) ], '', qr/should be a valid/, 1, '-n still checks values');
+	is((mkident('', qw( -nx Id n1 )))[2], 2, '-n in access mode');
+	is((mkident('', qw( -ni Id:x )))[2], 2, '-n without an output file');
+	is((mkident('', qw( -ni Id:x -o - n1 )))[2], 2, '-n with -o -');
 }
 
 # --- encoding

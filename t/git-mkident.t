@@ -117,7 +117,7 @@ like(status(), qr/\A M /, '... and nothing is staged');
 git('checkout', '--', $f);
 
 spew($f, slurp($f) . "unstaged\n");
-is(ok_run('-an', '-an', @SET, $f), "would write `$f'\nwould write `:$f'\n", '-n says what -a would write');
+is(ok_run('-an', '-an', @SET, $f), "would write `$f'\nwould write :`$f'\n", '-n says what -a would write');
 is(id($f), undef, '... and writes nothing');
 spew('other', "staged\n");
 git(qw( add other ));
@@ -132,7 +132,7 @@ git(qw( reset -q --hard ));
 # --- HEAD
 {
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
-	is(ok_run('-wn', '-wn', @SET, $f), "would write `$f'\nwould write `:$f'\nwould write `HEAD:$f'\nwould write HEAD\n",
+	is(ok_run('-wn', '-wn', @SET, $f), "would write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
 		'-n says what -w would write');
 	ok_run('-w', '-w', @SET, $f);
 }
