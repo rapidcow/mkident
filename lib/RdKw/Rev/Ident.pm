@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_00 2026-12-29 07:59:47 -0600 rapidcow $
+# $Id: Rev/Ident.pm v0.00_00 2026-12-29 08:35:28 -0600 rapidcow $
 
 use 5.006;
 use strict;
@@ -14,5 +14,7 @@ $VERSION = version->parse($VERSION);
 Rev::Ident - file revision identity
 
 =cut
+
+use RdKw::I18N::CodeSets;
 
 1;
