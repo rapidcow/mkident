@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 10:05:43 -0600 rapidcow $
+# $Id: mkident v0.00_00 2026-12-29 10:22:03 -0600 rapidcow $
 
 use 5.008;
 use strict;
@@ -18,7 +18,8 @@ mkident - access and modify revision identity
   # Common options
   #   -C CS      I18N::CodeSets options (must be at the beginning)
   #              (Unlike siteconf, ignore environment variables.)
-  #   -0[OCT]    specifies an alternative field separator
+  #   -0[OCT]    specifies a record separator alternative to LF.
+  #              (error if any value collides with this value.)
   #   -l         Append EOL (i.e., LF \012).
   #   -o -       Write to stdout, without buffering to a temp file
   #   -o FILE    Write to FILE atomically, copying mode, owner,
@@ -38,6 +39,10 @@ mkident - access and modify revision identity
   #                 .text     (optional; freeform text (though this
   #                            is conventionally the user's $LOGNAME;
   #                            excludes the terminating space.))
+  #                 .text[]   (likewise, but normalized with space
+  #                            (like awk $0 with FS=" " then $1=$1))
+  #                 .text[0]  (first word, like awk $1)
+  #                 .text[-1] (last word, like awk $NF)
   #              Exactly one record is emitted.
   #   -X KEYWD   Same but with "KEYWD: " prepended.
   mkident [-x KEYWD]... [-X KEYWD]... [--] [-|FILE] [FILE]...
