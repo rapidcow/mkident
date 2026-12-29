@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:42:51 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -357,7 +357,10 @@ sub do_write
 	foreach my $file (grep { !$seen{$_}++ } @files) {
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
-		push @todo, [ $file, $new ] if $new ne $ctx->{bytes};
+		if ($new ne $ctx->{bytes}) {
+			$self->note_times($file, $file) if $opt->{n};
+			push @todo, [ $file, $new ];
+		}
 		foreach my $where (@place) {
 			my ($mode, $oid) = $self->_entry($where, $file);
 			my $old = _git('', qw( cat-file blob ), $oid);

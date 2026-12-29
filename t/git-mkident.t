@@ -46,6 +46,13 @@ sub ok_run
 	is($status, 0, $name) or diag $err;
 	$out;
 }
+# Times are different in every run.
+sub dry_run
+{
+	my $out = ok_run(@_);
+	$out =~ s/^.*: [am]time: .*\n//mg;
+	$out;
+}
 sub commit
 {
 	my ($author, $committer, $mesg) = @_;
@@ -118,12 +125,12 @@ like(status(), qr/\A M /, '... and nothing is staged');
 git('checkout', '--', $f);
 
 spew($f, slurp($f) . "unstaged\n");
-is(ok_run('-an', '-an', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\n", '-n says what -a would write');
+is(dry_run('-an', '-an', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\n", '-n says what -a would write');
 is(id($f), undef, '... and writes nothing');
 {
 	my $text = slurp($f);
 	spew($f, "\$Id: old \$\n");
-	is(ok_run('-an', '-an', '-i', 'Id:new', $f),
+	is(dry_run('-an', '-an', '-i', 'Id:new', $f),
 		"`$f': Id: old -> new\n:`$f': Id: \"\" -> new\nwould write `$f'\nwould write :`$f'\n",
 		'... and what differs between the places');
 	spew($f, $text);
@@ -141,7 +148,7 @@ git(qw( reset -q --hard ));
 # --- HEAD
 {
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
-	is(ok_run('-wn', '-wn', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
+	is(dry_run('-wn', '-wn', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
 		'-n says what -w would write');
 	ok_run('-w', '-w', @SET, $f);
 }

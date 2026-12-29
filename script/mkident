@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:42:51 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -174,16 +174,24 @@ There, C<-o> requires that there be one input file.
 =item B<-n>
 
 In modify mode, write nothing.  Print the old and the new value of each keyword that
-would change, and then the files that would be written:
+would change, the old and the new times of the output file as Unix times, and then the
+files that would be written:
 
     foo.c: Id: "foo.c v1 2026-12-29 08:35:28 -0600 me" -> "foo.c v2 2026-12-29 08:35:28 -0600 me"
+    foo.c: atime: 1798554930.25 -> 1798576971.018273
+    foo.c: mtime: 1798554928.5 -> 1798576971.018273
     would write foo.c
+
+An empty value (C<"">) stands for a file that does not exist.  Without C<-t>, the new
+times are the current time.  With C<-t>, they are those of the input file, so there is
+nothing to print if a file is modified in place.
 
 Values are read and checked as usual, but whether the files are writable is not.
 
 =item B<-t>
 
-In modify mode, copy the modification time of the input file to the output file.
+In modify mode, copy the access and modification times of the input file to the
+output file, to the microsecond if possible.
 
 =item B<-x> I<keyword>
 

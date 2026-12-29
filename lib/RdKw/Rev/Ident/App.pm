@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:42:51 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -27,6 +27,7 @@ it for L<git-mkident(1)>.
 
 use Encode ();
 use File::Basename qw( basename );
+use Time::HiRes ();
 
 use RdKw::I18N::CodeSets ();
 use RdKw::I18N::CodeSets::Functions qw( diag tagmsg to_fs un_argv );
@@ -546,6 +547,7 @@ sub do_write
 		# There is nothing to do, unless this makes a copy.
 		next if !defined $opt->{o} && $new eq $ctx->{bytes};
 		if ($opt->{n}) {
+			$self->note_times($file, $to);
 			push @say, diag('%#q', $to);
 			next;
 		}
@@ -570,6 +572,32 @@ sub _note_changes
 		next if $self->{noted}->{ $ctx->{file} }->{$change}++;
 		push @{ $self->{changes} }, "$label: $change";
 	}
+}
+
+# The times that $to would get if it were written now.  With -t, they are those
+# of $file.
+sub note_times
+{
+	my ($self, $file, $to) = @_;
+	my @old = Time::HiRes::stat(to_fs($to, { prog => undef }));
+	# A device is written directly, and the system sets its times.
+	return if @old && !-f to_fs($to, { prog => undef });
+	my $now = $self->{now} ||= Time::HiRes::time();
+	my @new = $self->{opt}->{t} ? (Time::HiRes::stat(to_fs($file, { prog => undef })))[8, 9]
+		: ($now, $now);
+	foreach my $i (0, 1) {
+		my ($old, $new) = map { _format_time($_) } $old[8 + $i], $new[$i];
+		push @{ $self->{changes} }, diag('%#q: %s: %#Q -> %#Q', $to,
+			('atime', 'mtime')[$i], $old, $new) if $old ne $new;
+	}
+}
+
+sub _format_time
+{
+	my ($t) = @_;
+	defined $t or return '';
+	(my $s = sprintf '%.6f', $t) =~ s/\.?0+\z//;
+	$s;
 }
 
 sub print_dry_run
