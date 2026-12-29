@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 08:00:30 -0600 rapidcow $
+# $Id: mkident v0.00_00 2026-12-29 10:05:43 -0600 rapidcow $
 
 use 5.008;
 use strict;
@@ -11,7 +11,55 @@ $VERSION = version->parse($VERSION);
 
 =head1 NAME
 
-mkident - modify revision identity
+mkident - access and modify revision identity
+
+=head1 SYNOPSIS
+
+  # Common options
+  #   -C CS      I18N::CodeSets options (must be at the beginning)
+  #              (Unlike siteconf, ignore environment variables.)
+  #   -0[OCT]    specifies an alternative field separator
+  #   -l         Append EOL (i.e., LF \012).
+  #   -o -       Write to stdout, without buffering to a temp file
+  #   -o FILE    Write to FILE atomically, copying mode, owner,
+  #              group, ACLs and extended attributes if possible.
+  #   -t         Also copy mtime.
+  mkident [-C CS]... [-0[OCT]] [-l] [-o -|-o FILE [-t]]
+
+  # Access mode (default to -o -)
+  #   -x KEYWD   E(x)tract keyword, [A-Za-z]+ only.  _ denotes the
+  #              current file.  Dot notation accesses pseudo-fields
+  #              notably used for our $Id string.  specifically
+  #                 .name     (mandatory)
+  #                 .version  (optional; starts with v)
+  #                 .date     (mandatory; YYYY-MM-DD or YYYY/MM/DD)
+  #                 .time     (mandatory; HH:MM:SS[.fffffffff])
+  #                 .zone     (mandatory; -0000 (UTC) -ZZZZ +ZZZZ)
+  #                 .text     (optional; freeform text (though this
+  #                            is conventionally the user's $LOGNAME;
+  #                            excludes the terminating space.))
+  #              Exactly one record is emitted.
+  #   -X KEYWD   Same but with "KEYWD: " prepended.
+  mkident [-x KEYWD]... [-X KEYWD]... [--] [-|FILE] [FILE]...
+  #   -x ""      Print all keyword values in order.
+  mkident [-x ""]  [--] [-|FILE]
+  #   -X ""      Print all keyword with their values.
+  mkident [-X [""]]  [--] [-|FILE]
+
+  # Modify mode (default to -o FILE)
+  #   -i KEYWD   (I)nsert keyword.  is read from standard input.
+  #              Consumes exactly one record.  Keyword may be a
+  #              pseudo-field, but may not be _ (it is readonly).
+  #   -I KEYWD   Same except the "KEYWD: *" prefix is stripped.
+  #   -i KEYWD:VALUE   Insert keyword with value.  Leading space stripped.
+  #   -I KEYWD:VALUE   Same.
+  mkident [-i KEYWD[:VALUE]]... [-I KEYWD[:VALUE]]...
+        [--] [-|FILE] [FILE]...
+  #   -i ""      Insert keyword with values in the order they
+  #              appear in.  This is atomic EXCEPT for `-o -'.
+  mkident [-i [""]]  [--] [-|FILE]
+  #   -I ""      Same except the "KEYWD: *" prefix is stripped.
+  mkident [-I [""]]  [--] [-|FILE]
 
 =cut
 
