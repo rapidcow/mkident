@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 12:50:41 -0600 rapidcow $
+# $Id: git-mkident v0.00_00 2026-12-29 12:56:29 -0600 rapidcow $
 
 use 5.008;
 use strict;
@@ -11,7 +11,7 @@ $VERSION = version->parse($VERSION);
 
 =head1 NAME
 
-git-mkident - access and modify revision identity
+git-mkident - git-specific mkident interface
 
 =head1 SYNOPSIS
 
