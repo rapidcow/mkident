@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 65;
+use Test::More tests => 69;
 
 use Encode qw( encode );
 use FindBin;
@@ -46,6 +46,8 @@ is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', "a.c=v1\n", 'a template');
 fails([ qw( -072 -x Id.time a.c ) ], '', qr/should not contain the separator \\072/, 1, 'a value with the separator');
 fails([ qw( -x Nope a.c ) ], '', qr/`a\.c' should have the keyword \$Nope\$/, 1, 'a missing keyword');
 fails([ qw( -x Id -i Rev:1 a.c ) ], '', qr/^usage:/m, 2, '-x and -i');
+fails([ qw( -tx Id -o out a.c ) ], '', qr/-t should have -i or -I/, 2, '-t in access mode');
+fails([ qw( -ti Id:x -o - a.c ) ], '', qr/-t should have an output file/, 2, '-t without an output file');
 fails([ qw( -x Id.nope a.c ) ], '', qr/unknown field/, 2, 'an unknown field');
 
 # --- modify mode

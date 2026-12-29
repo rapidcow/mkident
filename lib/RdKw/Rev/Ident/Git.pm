@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:19:00 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:29:28 -0000 claude $
 
 use 5.008;
 use strict;
@@ -43,7 +43,7 @@ sub usage
 	my ($class, $prog) = @_;
 	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
-usage: $prog $common [-o -|-o file [-t]] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog $common [-aw] [-npt] [-Z[ac]] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
