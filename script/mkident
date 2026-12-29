@@ -55,6 +55,9 @@ mkident - access and modify revision identity
   #   -i KEYWD   (I)nsert keyword.  is read from standard input.
   #              Consumes exactly one record.  Keyword may be a
   #              pseudo-field, but may not be _ (it is readonly).
+  #              (Leading and trailing spaces are stripped.
+  #               Writing to .text[] is subject to [\t ]+ normal-
+  #               ization, even if they are internal spaces.)
   #   -I KEYWD   Same except the "KEYWD: *" prefix is stripped.
   #   -i KEYWD:VALUE   Insert keyword with value.  Leading space stripped.
   #   -I KEYWD:VALUE   Same.
