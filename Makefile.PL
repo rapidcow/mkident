@@ -30,6 +30,7 @@ my %WriteMakefileArgs = (
 		'IPC::Open2' => '0',
 		'POSIX' => '0',
 		'RdKw::I18N::CodeSets' => '0',
+		'Time::HiRes' => '0',
 	},
 	EXE_FILES => [
 		'script/git-mkident',

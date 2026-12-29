@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 20:19:00 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -16,7 +16,7 @@ git-mkident - git-specific mkident interface
 =head1 SYNOPSIS
 
     git mkident [mkident options] [-x|-X keyword]... [--] [file]...
-    git mkident [mkident options] [-n] [-i|-I keyword[:value]]... [--] [file]...
+    git mkident [mkident options] [-i|-I keyword[:value]]... [--] [file]...
     git mkident [mkident options] [-aw] [-np] [-Z[ac]]
                 [-i|-I keyword[:value]]... [--] file...
     git mkident -w [-np] -Z[ac]
@@ -99,8 +99,9 @@ replaces the last commit, as C<git commit --amend> does.  See L</REWRITING HEAD>
 
 =item B<-n>
 
-Print what would be written, one per line, and write nothing.  C<:path> is a file
-in the index, and C<HEAD:path> is a file in HEAD.
+As in L<mkident(1)>, print what would be written.  C<:path> is a file in the index,
+C<HEAD:path> is a file in HEAD, and C<HEAD> is the commit.  A value that changes in the
+same way in several of these places is printed once.  Times are those in the work tree.
 
 =item B<-p>
 

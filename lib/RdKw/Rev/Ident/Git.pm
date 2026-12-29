@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:29:28 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -50,7 +50,7 @@ usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
 EOF
 }
 
-sub flags { 'ethVawnp'; }
+sub flags { 'ehntVawp'; }
 
 # -Z takes nothing but the letters glued to it.
 sub parse_flag
@@ -83,7 +83,7 @@ sub check_opts
 	my ($self, @files) = @_;
 	my $opt = $self->{opt};
 	my $usage = \&RdKw::Rev::Ident::App::_usage;
-	foreach (qw( a n w )) {
+	foreach (qw( a w )) {
 		$opt->{$_} && !$self->{write} and $usage->("-$_ should have -i or -I");
 	}
 	$opt->{p} && !$opt->{w} and $usage->('-p should have -w');
@@ -94,8 +94,6 @@ sub check_opts
 			and $usage->('-a and -w should have named files');
 		@files && !@{ $self->{refs} } and $usage->('-w should have -i or -I to modify a file');
 	}
-	$opt->{n} && (defined $opt->{o} ? $opt->{o} eq '-' : grep { $_ eq '-' } @files)
-		and $usage->('-n should have an output file');
 	$self->SUPER::check_opts(@files) if @files;
 
 	$self->_find_repository;
@@ -346,35 +344,40 @@ sub do_write
 {
 	my ($self, @files) = @_;
 	my $opt = $self->{opt};
-	unless ($opt->{a} || $opt->{w} || $opt->{n}) {
+	unless ($opt->{a} || $opt->{w}) {
 		return $self->SUPER::do_write(@files);
 	}
 
 	# Each place has contents of its own, which may differ.  Compute
 	# everything before writing anything.
 	$self->read_records if @{ $self->{refs} };
-	my @place = ($opt->{a} || $opt->{w} ? 'index' : (), $opt->{w} ? 'HEAD' : ());
+	my @place = ('index', $opt->{w} ? 'HEAD' : ());
 	my (@todo, %entry);
 	my %seen;
 	foreach my $file (grep { !$seen{$_}++ } @files) {
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
-		push @todo, [ $file, $new ] if defined $opt->{o} || $new ne $ctx->{bytes};
+		if ($new ne $ctx->{bytes}) {
+			$self->note_times($file, $file) if $opt->{n};
+			push @todo, [ $file, $new ];
+		}
 		foreach my $where (@place) {
 			my ($mode, $oid) = $self->_entry($where, $file);
 			my $old = _git('', qw( cat-file blob ), $oid);
-			$new = $self->transform($self->context($file, $old));
+			my $blob = $self->context($file, $old);
+			$blob->{label} = diag($where eq 'index' ? ':%#q' : 'HEAD:%#q',
+				from_bytes($self->_full_name($file)));
+			$new = $self->transform($blob);
 			push @{ $entry{$where} }, [ $mode, $new, $self->_full_name($file) ] if $new ne $old;
 		}
 	}
 
 	if ($opt->{n}) {
-		my @say = map { diag("%q", defined $opt->{o} ? $opt->{o} : $_->[0]) } @todo;
-		push @say, map { diag("%q", ':' . from_bytes($_->[2])) } @{ $entry{index} || [] };
-		push @say, map { diag("%q", 'HEAD:' . from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
+		my @say = map { diag('%#q', $_->[0]) } @todo;
+		push @say, map { diag(':%#q', from_bytes($_->[2])) } @{ $entry{index} || [] };
+		push @say, map { diag('HEAD:%#q', from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
 		push @say, 'HEAD' if $entry{HEAD} || $self->{rezone};
-		RdKw::Rev::Ident::App::_print(Encode::encode('UTF-8',
-			join '', map { "would write $_\n" } @say));
+		$self->print_dry_run(@say);
 		return;
 	}
 

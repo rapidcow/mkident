@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 69;
+use Test::More tests => 87;
 
 use Encode qw( encode );
 use FindBin;
@@ -94,6 +94,42 @@ fails([ qw( -i Id.version -i Id.user b.c ) ], "v5\n", qr/should have a value for
 	is_run([ qw( -i Id.version f1 ) ], "\n", '', '... that can be read');
 	like(slurp('f1'), qr/\$Id: - 1970/, '... and clears the field');
 	fails([ qw( -l f1 ) ], '', qr/unknown option `-l'/, 2, 'there is no -l');
+}
+
+# --- dry run
+# Like is_run, without the lines about times
+sub is_dry
+{
+	my ($args, $in, $want, $name) = @_;
+	my ($out, $err, $status) = mkident($in, @$args);
+	is($status, 0, "$name: status") or diag $err;
+	$out =~ s/^.*: [am]time: .*\n//mg;
+	is($out, $want, $name);
+}
+{
+	spew('n1', '$Id: x v1 $');
+	spew('n 2', '$Id: x v1 $');
+	spew('n3', '$Id: x v2 1970-01-01 00:00:00 -0000 $');
+	my $T0 = '1970-01-01 00:00:00 -0000';
+	my @f = ('n1', 'n 2', 'n3');
+	is_dry([ qw( -nI Id.version ), @f ], "Id.version: v2\n", "n1: Id: \"x v1\" -> \"x v2 $T0\"\n`n 2': Id: \"x v1\" -> \"x v2 $T0\"\n"
+		. "would write n1\nwould write `n 2'\n", '-n prints what would change');
+	is(slurp('n1'), '$Id: x v1 $', '... and writes nothing');
+	is_dry([ qw( -nI Id.version:v2 -o new n1 ) ], '', "n1: Id: \"x v1\" -> \"x v2 $T0\"\nwould write new\n", '-n and -o');
+	is_dry([ qw( -ni Id:y n1 ) ], '', "n1: Id: \"x v1\" -> y\nwould write n1\n", '-n quotes only if needed');
+	ok(!-e 'new', '... does not make the file') or diag slurp('new');
+	utime 1000, 2000, 'n1';
+	utime 3000, 4000, 'n3';
+	like((mkident('', qw( -ni Id:y n1 )))[0],
+		qr/^n1: atime: \S+ -> [0-9.]{10,}\nn1: mtime: 2000 -> [0-9.]{10,}\nwould/m, '-n prints the times');
+	unlike((mkident('', qw( -nti Id:y n1 )))[0], qr/time:/, '... which -t keeps');
+	like((mkident('', qw( -nti Id:y -o n3 n1 )))[0], qr/^n3: mtime: 4000 -> 2000\n/m, '... or copies to another file');
+	like((mkident('', qw( -nti Id:y -o new n1 )))[0], qr/^new: mtime: "" -> 2000\n/m, '... even a new one');
+	is((stat 'n1')[9], 2000, '... and does not touch');
+	fails([ qw( -ni Id.date:x n1 ) ], '', qr/should be a valid/, 1, '-n still checks values');
+	is((mkident('', qw( -nx Id n1 )))[2], 2, '-n in access mode');
+	is((mkident('', qw( -ni Id:x )))[2], 2, '-n without an output file');
+	is((mkident('', qw( -ni Id:x -o - n1 )))[2], 2, '-n with -o -');
 }
 
 # --- encoding

@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:29:28 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -27,6 +27,7 @@ it for L<git-mkident(1)>.
 
 use Encode ();
 use File::Basename qw( basename );
+use Time::HiRes ();
 
 use RdKw::I18N::CodeSets ();
 use RdKw::I18N::CodeSets::Functions qw( diag tagmsg to_fs un_argv );
@@ -86,7 +87,7 @@ sub usage
 	my $common = '[-C codeset]... [-0[octal]] [-e]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
-       $prog $common [-o -|-o file] [-t] [-i|-I keyword[:value]]... [--] [file]...
+       $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
 }
@@ -94,7 +95,7 @@ EOF
 # A usage error is thrown as a reference to its message.
 sub _usage { my $mesg = shift; die \$mesg; }
 
-sub flags { 'ethV'; }
+sub flags { 'ehntV'; }
 
 sub new
 {
@@ -209,6 +210,11 @@ sub check_opts
 			and _usage('-o should have only one file to modify');
 		$self->{all} && $files[0] eq '-'
 			and _usage('the file should have a name, since the values come from the standard input');
+	}
+	if ($opt->{n}) {
+		$self->{write} or _usage('-n should have -i or -I');
+		(defined $opt->{o} ? $opt->{o} eq '-' : grep { $_ eq '-' } @files)
+			and _usage('-n should have an output file');
 	}
 	if ($opt->{t}) {
 		$self->{write} or _usage('-t should have -i or -I');
@@ -515,6 +521,7 @@ sub transform
 		}
 		@found = sort { $a->{start} <=> $b->{start} } values %found;
 	}
+	$self->_note_changes($ctx, @found) if $self->{opt}->{n};
 	foreach my $k (reverse @found) {
 		my $new = Encode::encode('UTF-8', $k->{new});
 		substr($bytes, $k->{start}, $k->{length},
@@ -528,7 +535,7 @@ sub do_write
 	my ($self, @files) = @_;
 	my $opt = $self->{opt};
 	$self->read_records;
-	my @todo;
+	my (@todo, @say);
 	foreach my $file (@files) {
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
@@ -539,11 +546,65 @@ sub do_write
 		}
 		# There is nothing to do, unless this makes a copy.
 		next if !defined $opt->{o} && $new eq $ctx->{bytes};
+		if ($opt->{n}) {
+			$self->note_times($file, $to);
+			push @say, diag('%#q', $to);
+			next;
+		}
 		push @todo, $self->stage($to, $new,
 			$file ne '-' ? (attrs => $file) : (),
 			$opt->{t} ? (mtime => $file) : ());
 	}
 	$_->commit foreach @todo;
+	$self->print_dry_run(@say) if $opt->{n};
+}
+
+# Remember what -n prints about the values.  Another copy of the same file with
+# the same change is not worth a line.
+sub _note_changes
+{
+	my ($self, $ctx, @found) = @_;
+	my $label = defined $ctx->{label} ? $ctx->{label} : diag('%#q', $ctx->{file});
+	foreach my $k (@found) {
+		my $old = from_bytes($k->{value});
+		next if $old eq $k->{new};
+		my $change = diag('%s: %#Q -> %#Q', $k->{key}, $old, $k->{new});
+		next if $self->{noted}->{ $ctx->{file} }->{$change}++;
+		push @{ $self->{changes} }, "$label: $change";
+	}
+}
+
+# The times that $to would get if it were written now.  With -t, they are those
+# of $file.
+sub note_times
+{
+	my ($self, $file, $to) = @_;
+	my @old = Time::HiRes::stat(to_fs($to, { prog => undef }));
+	# A device is written directly, and the system sets its times.
+	return if @old && !-f to_fs($to, { prog => undef });
+	my $now = $self->{now} ||= Time::HiRes::time();
+	my @new = $self->{opt}->{t} ? (Time::HiRes::stat(to_fs($file, { prog => undef })))[8, 9]
+		: ($now, $now);
+	foreach my $i (0, 1) {
+		my ($old, $new) = map { _format_time($_) } $old[8 + $i], $new[$i];
+		push @{ $self->{changes} }, diag('%#q: %s: %#Q -> %#Q', $to,
+			('atime', 'mtime')[$i], $old, $new) if $old ne $new;
+	}
+}
+
+sub _format_time
+{
+	my ($t) = @_;
+	defined $t or return '';
+	(my $s = sprintf '%.6f', $t) =~ s/\.?0+\z//;
+	$s;
+}
+
+sub print_dry_run
+{
+	my ($self, @files) = @_;
+	_print(Encode::encode('UTF-8', join '', map { "$_\n" }
+		@{ $self->{changes} || [] }, map { "would write $_" } @files));
 }
 
 =head1 SEE ALSO

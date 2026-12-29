@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Output;
-# $Id: Rev/Ident/Output.pm v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: Rev/Ident/Output.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -49,6 +49,7 @@ use File::Spec;
 use File::Temp ();
 use IO::Handle ();
 use POSIX ();
+use Time::HiRes ();
 
 use RdKw::I18N::CodeSets::Functions qw( diag );
 
@@ -212,15 +213,15 @@ sub _set_mtime
 		utime undef, undef, $tmp;
 		return;
 	}
-	my $hires = eval { require Time::HiRes; Time::HiRes->VERSION('1.9764'); 1; };
-	my @want = $hires ? Time::HiRes::stat($from) : stat $from;
-	my @have = $hires ? Time::HiRes::stat($tmp) : stat $tmp;
+	my @want = Time::HiRes::stat($from);
+	my @have = Time::HiRes::stat($tmp);
 	# cp keeps nanoseconds, which a floating-point number would lose.
-	return if @want && @have && $want[9] == $have[9];
-	my $ok = @want && ($hires
-		&& eval { Time::HiRes::utime(@want[8, 9], $tmp); }
+	return if @want && @have && $want[8] == $have[8] && $want[9] == $have[9];
+	# Old versions of Time::HiRes have no utime, and it dies if the system has
+	# none.
+	my $ok = @want && (eval { Time::HiRes::utime(@want[8, 9], $tmp); }
 		|| utime(@want[8, 9], $tmp));
-	$ok or die diag("cannot copy the mtime of %q: %m", $self->{name}) . "\n";
+	$ok or die diag("cannot copy the times of %q: %m", $self->{name}) . "\n";
 }
 
 sub commit

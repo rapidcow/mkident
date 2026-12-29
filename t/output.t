@@ -13,10 +13,11 @@ use TestPaths qw( script_path );
 
 BEGIN {
 	plan skip_all => 'needs Unix files' if $^O eq 'MSWin32';
-	plan tests => 32;
+	plan tests => 33;
 }
 
 use RdKw::Rev::Ident::Output;
+use Time::HiRes ();
 
 my $script = script_path('mkident');
 my $dir = enter();
@@ -40,6 +41,13 @@ my $inode = (stat 'a')[1];
 mkident(qw( -i Id.version:v2 a ));
 is((stat 'a')[1], $inode, 'a file that would not change is left alone');
 
+SKIP: {
+	eval { Time::HiRes::utime(1000.5, 2000.25, 'a'); } or skip 'no Time::HiRes::utime', 1;
+	mkident(qw( -ti Id.version:v2 -o b a ));
+	is((Time::HiRes::stat('b'))[9], 2000.25, '-t copies fractions of a second');
+	unlink 'b';
+	utime 1000, 2000, 'a';
+}
 mkident(qw( -ti Id.version:v3 -o b a ));
 is(mode('b'), '0750', '-o copies the mode of the input');
 is((stat 'b')[9], 2000, '... and with -t, the mtime');
