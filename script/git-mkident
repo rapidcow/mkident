@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 12:56:29 -0600 rapidcow $
+# $Id: git-mkident v0.00_00 2026-12-29 20:12:16 -0000 claude $
 
 use 5.008;
 use strict;
@@ -15,41 +15,175 @@ git-mkident - git-specific mkident interface
 
 =head1 SYNOPSIS
 
-  # GIT_DIR...           # (default to --git-dir)
-  # GIT_WORK_TREE        # (default to --show-toplevel)
-  # GIT_INDEX_FILE...    # (default to catfile(--git-dir, "index"))
+    git mkident [mkident options] [-x|-X keyword]... [--] [file]...
+    git mkident [mkident options] [-n] [-i|-I keyword[:value]]... [--] [file]...
+    git mkident [mkident options] [-aw] [-np] [-Z[ac]]
+                [-i|-I keyword[:value]]... [--] file...
+    git mkident -w [-np] -Z[ac]
 
-  git mkident [-C:0:lo:teI?i?X?x?]   # ditto
-              [-a]       # write to index, atomically
-              [-w]       # write to HEAD
-              [-n]       # dry-run
-              [-p]       # preserve commit date
+    # When and by whom was this file last modified?
+    git mkident -lx git_HEAD.a.datetime -x git_HEAD.a.name foo.c
 
-  # new variables!  (Only work on files with a non-stdin path.)
-  #    git_name          # git ls-files -z -co --full-name | perl -0 ...
-  #    git_name[-1]      # basename, similar to .name
-  #    git_HEAD          # the commit oid of the latest modification,
-  #                      # excluding renames with 100% similarity
-  #    git_HEAD[:12]     # short SHA
-  #    git_HEAD.a        # the author line, excluding /^author /
-  #    git_HEAD.c        # the committer, likewise
-  #    git_HEAD.a.t      # %ad --date=raw but preserves -0000.  Equivalent to a[-2:].
-  #    git_HEAD.a.t[0]   # unix time; equivalent to %at
-  #    git_HEAD.a.t[1]   # time zone
-  #    git_HEAD.a.i      # equivalent to %ai, similarly preserves -0000.
-  #    git_HEAD.a.l      # %al (without mailmap; similarly for n,e)
-  #    git_HEAD.a.L      # %aL (with mailmap; similarly for N,E)
-  #    git_HEAD.a.date   # alias of i[0]
-  #    git_HEAD.a.time   # alias of i[1]
-  #    git_HEAD.a.datetime  # alias of i[0:3]
-  #    git_HEAD.a.unixtime  # alias of t
-  #    git_HEAD.a.name   # alias of n
-  #    git_HEAD.a.Name   # alias of N
-  #    git_HEAD.a.mail   # alias of e
-  #    git_HEAD.a.Mail   # alias of E
-  #    git_HEAD.a.user   # alias of l
-  #    git_HEAD.a.User   # alias of L
+    # Update the identity from the last commit that modified the file
+    git mkident -i 'Id.datetime:${git_HEAD.a.datetime}' foo.c
+
+    # After git commit: put the author date in the files of that commit
+    git mkident -w -i 'Id.datetime:${git_HEAD.a.datetime}' foo.c bar.c
+
+=head1 DESCRIPTION
+
+B<git-mkident> does what L<mkident(1)> does, and has variables for the history of
+a file.  It can also modify the index and the last commit.  It must run in a work
+tree.
+
+=head1 VARIABLES
+
+These work like the variables of L<mkident(1)>, for files that have a name.
+
+=over
+
+=item B<git_name>
+
+The path of the file from the top level of the work tree.  Its parts are
+separated by slashes, so C<git_name[-1]> is the base name.
+
+=item B<git_HEAD>
+
+The object name of the last commit that modified the file.  This follows renames,
+and skips commits that renamed the file without modifying it.  Its parts are
+characters, so C<git_HEAD[:12]> is an abbreviation.
+
+=item B<git_HEAD.a>
+
+=item B<git_HEAD.c>
+
+The author or the committer line of that commit, without the word C<author> or
+C<committer>.  Its parts are words.
+
+=back
+
+The following fields exist for C<git_HEAD.c> too.  Uppercase letters apply the
+F<.mailmap>.
+
+    git_HEAD.a.t            Unix time and zone
+    git_HEAD.a.unixtime       the same
+    git_HEAD.a.i            date, time, and zone
+    git_HEAD.a.datetime       the same
+    git_HEAD.a.date         date
+    git_HEAD.a.time         time
+    git_HEAD.a.n   .N       name
+    git_HEAD.a.name .Name     the same
+    git_HEAD.a.e   .E       mail address
+    git_HEAD.a.mail .Mail     the same
+    git_HEAD.a.l   .L       mail address before the @
+    git_HEAD.a.user .User     the same
+
+Unlike the formats of L<git-log(1)>, these distinguish the zone C<-0000> from
+C<+0000>.
+
+=head1 OPTIONS
+
+All options of L<mkident(1)> are accepted.  C<-o> cannot be used with C<-a> or
+C<-w>.
+
+=over
+
+=item B<-a>
+
+Modify the file in the index as well as in the work tree.
+
+=item B<-w>
+
+Modify the file in HEAD as well as in the index and in the work tree.  This
+replaces the last commit, as C<git commit --amend> does.  See L</REWRITING HEAD>.
+
+=item B<-n>
+
+Print what would be written, one per line, and write nothing.  C<:path> is a file
+in the index, and C<HEAD:path> is a file in HEAD.
+
+=item B<-p>
+
+With C<-w>, preserve the committer line of HEAD.  Without this option, the committer is
+you, and the time is now.
+
+=item B<-Z>[B<ac>]
+
+With C<-w>, use UTC in HEAD, written as C<-0000>.  C<a> is for the author and C<c>
+is for the committer.  C<-Z> alone is C<-Zac>.  The letters must follow
+immediately.
+
+This does not change the point in time.  With C<-p>, it only turns C<+0000> into
+C<-0000>, and other zones are kept.
+
+=back
+
+=head1 THE INDEX AND HEAD
+
+The same file can have different contents in the work tree, in the index, and in
+HEAD.  C<-a> and C<-w> modify the keywords in each of them separately.  Changes that
+you have not staged or committed stay that way.  The file must have the keyword in
+each place, or else nothing is written.
+
+The index is replaced atomically, under the same lock that git uses.
+
+=head1 REWRITING HEAD
+
+C<-w> edits the commit object.  The parents, the message, and the author's name and
+time are kept.  The tree is new, and so is the committer unless C<-p> is given.
+Signatures of the commit are removed, since they would be invalid.  No hooks are run.
+C<HEAD@{1}> is the old commit.
+
+HEAD is left alone if no file in it changes, and C<-Z> has nothing to change either.
+It is an error to use C<-w> during a merge, a cherry-pick, or a revert.
+
+If the last commit that modified a file is HEAD, C<git_HEAD.a> and C<git_HEAD.c> are
+the lines of the new commit.  Therefore C<${git_HEAD.c.datetime}> is the time that the
+new commit has, and C<-Z> affects it.  C<git_HEAD> itself is still the old
+commit, since a file cannot contain the name of its own commit.
+
+=head2 Time zones
+
+Git treats C<-0000> and C<+0000> as equal, and always writes C<+0000>.  Here,
+C<-0000> stands for UTC, and C<+0000> is the local time of a place, such as London in
+winter.  For a new committer line, B<git-mkident> writes C<-0000> if the zone is called
+C<UTC> or C<UCT> (C<%Z> of L<strftime(3)>), if C<GIT_COMMITTER_DATE> ends in C<-0000>, or
+if C<-Zc> is given.
+
+=head1 ENVIRONMENT
+
+=over
+
+=item C<GIT_DIR>
+
+The default is C<git rev-parse --git-dir>.
+
+=item C<GIT_WORK_TREE>
+
+The default is C<git rev-parse --show-toplevel>.
+
+=item C<GIT_INDEX_FILE>
+
+The default is F<index> in C<GIT_DIR>.
+
+=item C<GIT_COMMITTER_NAME>, C<GIT_COMMITTER_EMAIL>, C<GIT_COMMITTER_DATE>
+
+The new committer line, with C<-w>.
+
+=back
+
+=head1 EXIT STATUS
+
+The same as for L<mkident(1)>.
 
 =cut
 
-use RdKw::Rev::Ident;
+use RdKw::Rev::Ident::Git;
+
+exit RdKw::Rev::Ident::Git->main;
+
+=head1 SEE ALSO
+
+L<mkident(1)>, L<git-commit(1)>, L<gitrevisions(7)>, L<gitmailmap(5)>
+
+=cut

@@ -5,10 +5,15 @@
 use 5.008;
 use strict;
 use warnings;
-use Test::More tests => 1;
+use Test::More tests => 4;
 
 BEGIN {
-	my @module = qw( RdKw::Rev::Ident );
+	my @module = qw(
+		RdKw::Rev::Ident
+		RdKw::Rev::Ident::Output
+		RdKw::Rev::Ident::App
+		RdKw::Rev::Ident::Git
+	);
 	foreach my $module (@module) {
 		use_ok( $module ) or BAIL_OUT;
 	}

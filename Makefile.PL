@@ -21,6 +21,14 @@ my %WriteMakefileArgs = (
 	PREREQ_PM => {
 		'version' => '0.9913',
 		'Encode' => '0',
+		'Exporter' => '0',
+		'Fcntl' => '0',
+		'File::Basename' => '0',
+		'File::Spec' => '0',
+		'File::Temp' => '0',
+		'IO::Handle' => '0',
+		'IPC::Open2' => '0',
+		'POSIX' => '0',
 		'RdKw::I18N::CodeSets' => '0',
 	},
 	EXE_FILES => [

@@ -1,0 +1,193 @@
+#!perl
+#
+# t/git-mkident.t - the git-mkident script
+
+use strict;
+use warnings;
+use Test::More;
+
+use File::Spec;
+use FindBin;
+use lib "$FindBin::Bin/lib";
+use E2E qw( enter capture slurp spew );
+use TestPaths qw( script_path );
+
+my $script = script_path('git-mkident');
+my $dir = enter();
+{
+	my ($out) = capture('', qw( git version ));
+	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
+		or plan skip_all => 'git 2.13 or later is not installed';
+	plan tests => 73;
+}
+
+$ENV{HOME} = $dir;
+$ENV{XDG_CONFIG_HOME} = $dir;
+$ENV{GIT_CONFIG_NOSYSTEM} = 1;
+
+sub git
+{
+	my ($out, $err, $status) = capture('', 'git', @_);
+	$status eq '0' or die "git @_: $err";
+	chomp $out;
+	$out;
+}
+sub mkident { capture('', $^X, $script, @_); }
+sub value
+{
+	my ($out, $err, $status) = mkident('-x', @_);
+	$status eq '0' ? $out : "error: $err";
+}
+sub ok_run
+{
+	my ($name, @args) = @_;
+	my ($out, $err, $status) = mkident(@args);
+	is($status, 0, $name) or diag $err;
+	$out;
+}
+sub commit
+{
+	my ($author, $committer, $mesg) = @_;
+	local @ENV{qw( GIT_AUTHOR_DATE GIT_COMMITTER_DATE )} = ($author, $committer);
+	git(qw( commit -q --allow-empty -m ), $mesg);
+	git(qw( rev-parse HEAD ));
+}
+sub header
+{
+	my ($name) = @_;
+	my ($s) = (git(qw( cat-file commit HEAD )) =~ /^$name (.*)$/m);
+	$s;
+}
+sub id { (slurp($_[0]) =~ /\$Id: (.*) \$/) ? $1 : undef; }
+sub blob_id { (git('show', $_[0]) =~ /\$Id: (.*) \$/) ? $1 : undef; }
+sub status { git(qw( status --porcelain )); }
+
+mkdir 'top' or die;
+chdir 'top' or die;
+git(qw( init -q ));
+git(qw( config user.name ), 'A U Thor');
+git(qw( config user.email author@example.com ));
+spew('.mailmap', "Mapped <new\@example.org> <author\@example.com>\n");
+mkdir 'sub dir' or die;
+spew('sub dir/f', "\$Id\$\n1\n2\n3\n4\n5\n6\n7\n");
+spew('other', "x\n");
+git(qw( add . ));
+my $first = commit('1000000000 -0600', '1000000100 +0100', 'first');
+git('mv', 'sub dir/f', 'sub dir/g');
+my $second = commit('1000001000 +0000', '1000001000 +0000', 'rename');
+
+# --- variables
+my $f = 'sub dir/g';
+is(value('git_name', $f), 'sub\040dir/g', 'git_name is escaped');
+is(value('git_name[-1]', $f), 'g', 'git_name[-1]');
+is(value('git_HEAD', $f), $first, 'git_HEAD skips a pure rename');
+is(value('git_HEAD[:12]', $f), substr($first, 0, 12), 'git_HEAD[:12]');
+foreach (
+	[ 'a', 'A U Thor <author@example.com> 1000000000 -0600' ],
+	[ 'c', 'A U Thor <author@example.com> 1000000100 +0100' ],
+	[ 'a[-2:]', '1000000000 -0600' ], [ 'a.t', '1000000000 -0600' ], [ 'a.t[0]', '1000000000' ],
+	[ 'a.t[1]', '-0600' ], [ 'a.unixtime', '1000000000 -0600' ],
+	[ 'a.i', '2001-09-08 19:46:40 -0600' ], [ 'a.date', '2001-09-08' ], [ 'a.time', '19:46:40' ],
+	[ 'a.datetime', '2001-09-08 19:46:40 -0600' ], [ 'c.i', '2001-09-09 02:48:20 +0100' ],
+	[ 'a.l', 'author' ], [ 'a.L', 'new' ], [ 'a.user', 'author' ], [ 'a.User', 'new' ],
+	[ 'a.n', 'A U Thor' ], [ 'a.Name', 'Mapped' ], [ 'a.e', 'author@example.com' ], [ 'a.Mail', 'new@example.org' ],
+) {
+	my ($field, $want) = @$_;
+	is(value("git_HEAD.$field", $f), $want, "git_HEAD.$field");
+}
+is(value('_', $f), 'sub\040dir/g', '_ is as in mkident');
+chdir 'sub dir' or die;
+is(value('git_name', 'g'), 'sub\040dir/g', 'git_name from a subdirectory');
+is(value('git_HEAD', 'g'), $first, 'git_HEAD from a subdirectory');
+chdir '..' or die;
+like(value('git_name', '-'), qr/should have a name/, 'the standard input has no git_name');
+like(value('git_HEAD.a.nope', $f), qr/unknown variable/, 'an unknown field');
+spew('untracked', '$Id$');
+is(value('git_name', 'untracked'), 'untracked', 'git_name of an untracked file');
+like(value('git_HEAD', 'untracked'), qr/should be in a commit/, '... which has no git_HEAD');
+unlink 'untracked';
+
+# --- the work tree and the index
+my @SET = ('-i', 'Id.datetime:${git_HEAD.a.datetime}', '-i', 'Id.name:${git_name}');
+ok_run('modify the work tree', @SET, $f);
+my $WANT = 'sub\040dir/g 2001-09-08 19:46:40 -0600';
+is(id($f), $WANT, '... has the new value');
+like(status(), qr/\A M /, '... and nothing is staged');
+git('checkout', '--', $f);
+
+spew($f, slurp($f) . "unstaged\n");
+is(ok_run('-an', '-an', @SET, $f), "would write `$f'\nwould write `:$f'\n", '-n says what -a would write');
+is(id($f), undef, '... and writes nothing');
+ok_run('-a', '-a', @SET, $f);
+is(id($f), $WANT, '-a modifies the work tree');
+is(blob_id(":$f"), $WANT, '... and the index');
+unlike(git('show', ":$f"), qr/unstaged/, '... but does not stage other changes');
+is(git(qw( rev-parse HEAD )), $second, '... or touch HEAD');
+git(qw( reset -q --hard ));
+
+# --- HEAD
+{
+	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
+	is(ok_run('-wn', '-wn', @SET, $f), "would write `$f'\nwould write `:$f'\nwould write `HEAD:$f'\nwould write HEAD\n",
+		'-n says what -w would write');
+	ok_run('-w', '-w', @SET, $f);
+}
+is(status(), '', '-w leaves nothing to commit');
+is(blob_id("HEAD:$f"), $WANT, '... and HEAD has the value');
+is(git(qw( rev-parse HEAD~1 )), $first, '... and the same parent');
+is(git(qw( log -1 --format=%s )), 'rename', '... and message');
+like(header('committer'), qr/ 1100000000 \+0200\z/, '... and a new committer time');
+like(header('author'), qr/ 1000001000 \+0000\z/, '... but the author time is kept');
+is(git(qw( rev-parse HEAD@{1} )), $second, '... and the old commit is in the reflog');
+{
+	my $head = git(qw( rev-parse HEAD ));
+	ok_run('-w again', '-w', @SET[2, 3], $f);
+	is(git(qw( rev-parse HEAD )), $head, '... does nothing if nothing changes');
+}
+
+# --- time zones, for a file that HEAD modifies
+{
+	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
+	ok_run('-wpZ', '-wpZ', '-i', 'Id.datetime:${git_HEAD.a.datetime}', $f);
+	like(header('author'), qr/ 1000001000 -0000\z/, '... turns +0000 into -0000');
+	like(header('committer'), qr/ 1100000000 \+0200\z/, '... and keeps other zones');
+	is(id($f), 'sub\040dir/g 2001-09-09 02:03:20 -0000', '... and the file has the new author line');
+	ok_run('-wZc', '-wZc', '-i', 'Id.datetime:${git_HEAD.c.datetime}', $f);
+	like(header('committer'), qr/ 1100000000 -0000\z/, '... uses UTC');
+	is(blob_id("HEAD:$f"), 'sub\040dir/g 2004-11-09 11:33:20 -0000', '... also in the file');
+}
+ok_run('-w in UTC', '-w', '-i', 'Id.user:x', $f);
+like(header('committer'), qr/ -0000\z/, '... writes -0000');
+{
+	local $ENV{TZ} = 'GMT0';
+	mkident('-w', '-i', 'Id.user:y', $f);
+	like(header('committer'), qr/ \+0000\z/, '... but +0000 for GMT');
+}
+
+# --- signatures
+{
+	my $raw = git(qw( cat-file commit HEAD )) . "\n";
+	$raw =~ s/^(committer .*\n)/$1gpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n/m;
+	my ($oid) = capture($raw, qw( git hash-object -t commit -w --stdin ));
+	chomp $oid;
+	git(qw( update-ref HEAD ), $oid);
+	mkident('-w', '-i', 'Id.user:z', $f);
+	unlike(git(qw( cat-file commit HEAD )), qr/gpgsig|PGP|abc/, 'a signature is removed');
+}
+
+# --- errors
+{
+	my $head = git(qw( rev-parse HEAD ));
+	spew('other', '$Id$');
+	my (undef, $err, $status) = mkident('-w', '-i', 'Id.user:no', $f, 'other');
+	like($err, qr/`other' should have the keyword/, 'a file without the keyword in HEAD');
+	is(join(' ', git(qw( rev-parse HEAD )), id($f) =~ /(\S+)\z/), "$head z", '... and nothing is written');
+	spew('.git/index.lock', '');
+	(undef, $err) = mkident('-a', '-i', 'Id.user:no', $f);
+	like($err, qr/cannot lock the index/, 'a locked index');
+	is(join(' ', glob '.git/*.lock *.tmp .git/*.tmp sub?dir/*.tmp'), '.git/index.lock', '... whose lock is not removed');
+	unlink '.git/index.lock';
+}
+foreach ([ '-Zp' ], [ qw( -Z -i Id:x ) ], [ qw( -a -x Id ) ], [ qw( -a -o x -i Id:x ) ]) {
+	is((mkident(@$_, $f))[2], 2, "usage: @$_");
+}

@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 12:45:14 -0600 rapidcow $
+# $Id: mkident v0.00_00 2026-12-29 20:12:16 -0000 claude $
 
 use 5.008;
 use strict;
@@ -15,94 +15,338 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-  # Common options
-  #   -C CS      I18N::CodeSets options (must be at the beginning)
-  #              (Unlike siteconf, ignore environment variables.)
-  #   -0[OCT]    specifies a record separator alternative to LF.
-  #              (error if any value collides with this value.)
-  #   -l         Append EOL (i.e., LF \012).
-  #   -o -       Write to stdout, without buffering to a temp file
-  #   -o FILE    Write to FILE atomically, copying mode, owner,
-  #              group, ACLs and extended attributes if possible.
-  #   -t         Also copy mtime.
-  mkident [-C CS]... [-0[OCT]] [-l] [-o -|-o FILE [-t]]
+    mkident [-C codeset]... [-0[octal]] [-el] [-o -|-o file [-t]]
+            [-x keyword]... [-X keyword]... [--] [-|file]...
+    mkident [options] -x "" [--] [-|file]
+    mkident [options] [-X [""]] [--] [-|file]
 
-  # Access mode (default to -o -)
-  #   -e         Interpret escapes (default is to pass through
-  #              unless non-printable ASCIIs and $.)
-  #   -x KEYWD   E(x)tract keyword, [A-Za-z]+ only.  _ denotes the
-  #              current file.  Dot notation accesses pseudo-fields
-  #              notably used for our $Id string.  specifically:
-  #                 .name     (mandatory; default to -.  Should be
-  #                            a Unix-style path.  Should use VIS_
-  #                            OCTAL escapes and should be UTF-8.)
-  #                 .name[-1] (basename)
-  #                 .name[1:] (dirname; slash-separated)
-  #                 .version  (optional; starts with v)
-  #                 .date     (mandatory; YYYY-MM-DD or YYYY/MM/DD;
-  #                             default to 1970-01-01.)
-  #                 .time     (mandatory; HH:MM:SS[.fffffffff];
-  #                             default to 00:00:00.)
-  #                 .zone     (mandatory; -0000 (UTC) -ZZZZ +ZZZZ;
-  #                             default to -0000.)
-  #                 .text     (optional; freeform text (though this
-  #                            is conventionally the user's $LOGNAME;
-  #                            excludes the terminating space.))
-  #                 .text[]   (likewise, but normalized with space
-  #                            (like awk $0 with FS=" " then $1=$1))
-  #                 .text[:]  (synonym)
-  #                 .text[0]  (first word, like awk $1)
-  #                 .text[-1] (last word, like awk $NF)
-  #                 .text[1:] (all but first word)
-  #                 .text[1:-0] (explicit (-0 is short for @text-0))
-  #                 .text[1:-1] (all but first and last word)
-  #                 .datetime  (equivalent to .date, .time. zone
-  #                             joined by space)
-  #                 .unixtime  (unix epoch/timestamp plus time zone)
-  #                 .unixtime[0]  (unix epoch alone)
-  #                 .user     (alias of text[0])
-  #              Exactly one record is emitted.  (All fields are
-  #              omissible, though mandatory fields are determined
-  #              by position and always parsed.)
-  #              Variables are interpolated!
-  #   -X KEYWD   Same but with "KEYWD: " prepended.
-  mkident [-x KEYWD]... [-X KEYWD]... [--] [-|FILE] [FILE]...
-  #   -x ""      Print all keyword values in order.
-  mkident [-x ""]  [--] [-|FILE]
-  #   -X ""      Print all keyword with their values.
-  mkident [-X [""]]  [--] [-|FILE]
+    mkident [-C codeset]... [-0[octal]] [-el] [-o -|-o file] [-t]
+            [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
+    mkident [options] -i [""] [--] file
+    mkident [options] -I [""] [--] file
 
-  # Modify mode (default to -o FILE)
-  #   -e         Disable interpolation and octal escapes.
-  #   -i KEYWD   (I)nsert keyword.  is read from standard input.
-  #              Consumes exactly one record.  Keyword may be a
-  #              pseudo-field, but may not be _ (it is readonly).
-  #              (Leading and trailing spaces are stripped.
-  #               Writing to .text[] is subject to [\t ]+ normal-
-  #               ization, even if they are internal spaces.
-  #               Writing to .date, .time, .zone parses the value.
-  #               .datetime accepts date[time[zone]] or ISO date
-  #                  (Slices assign only the named portion;
-  #                   .datetime or .datetime[:] or .datetime[0:] is flexible;
-  #                   .datetime[0:-0] or [0:3] requires all three be present.)
-  #               .unixtime accepts epoch[zone]
-  #                  (Slices assign only the named portion.))
-  #              Assignments do not change across runs.
-  #              Assignments slurp the input file, if input is
-  #              stdin and not a FILE, and interpolation variables
-  #              are found in the -i/-I assignments corresponding
-  #              to stdin.
-  #   -I KEYWD   Same except the "KEYWD: *" prefix is stripped.
-  #   -i KEYWD:VALUE   Insert keyword with value.  Leading space stripped.
-  #   -I KEYWD:VALUE   Same.
-  mkident [-i KEYWD[:VALUE]]... [-I KEYWD[:VALUE]]...
-        [--] [-|FILE] [FILE]...
-  #   -i ""      Insert keyword with values in the order they
-  #              appear in.  This is atomic EXCEPT for `-o -'.
-  mkident [-i [""]]  [--] [FILE]
-  #   -I ""      Same except the "KEYWD: *" prefix is stripped.
-  mkident [-I [""]]  [--] [FILE]
+    # Print the identity, or parts of it
+    mkident -lx Id foo.c
+    mkident -lx Id.version -x Id.datetime foo.c
+
+    # Update the date, and use the file name without its first directory
+    mkident -i Id.datetime:2026-12-29T08:35:28Z -i 'Id.name:${_[1:]}' lib/Foo.pm
+
+    # Copy all keywords from one file to another
+    mkident -x "" old.c | mkident -i "" new.c
+
+=head1 DESCRIPTION
+
+B<mkident> reads and modifies the strings that RCS keywords expand to, which
+have the form C<$Keyword: value $>.  With C<-x> or C<-X>, or without any
+keyword, it prints values (I<access mode>).  With C<-i> or C<-I>, it modifies
+files (I<modify mode>).
+
+A keyword consists of ASCII letters.  If a file has the same keyword more than
+once, the first one is used.  It may be unexpanded (C<$Id$>).  It is an error
+if a file does not have the keyword.
+
+Without a I<file>, or if I<file> is C<->, B<mkident> reads the standard input.
+
+=head1 KEYWORDS
+
+A I<keyword> can name a field of the value, and a slice of that field:
+C<Id>, C<Id.name>, C<Id.name[-1]>.  The fields are those of C<$Id$>:
+
+    $Id: NAME [VERSION] DATE TIME ZONE [TEXT] $
+
+Spaces and tabs separate the fields.  A missing field takes its default value,
+and an existing one must be valid.
+
+=over
+
+=item B<.name>
+
+The file name, a path with slashes.  The default is C<->.  Its parts are
+separated by slashes: C<.name[-1]> is the base name, C<.name[:-1]> is the
+directory, and C<.name[1:]> is the path without its first part.
+
+=item B<.version>
+
+The version, which starts with C<v>.  The default is empty.
+
+=item B<.date>
+
+C<YYYY-MM-DD> or C<YYYY/MM/DD>.  The default is C<1970-01-01>.
+
+=item B<.time>
+
+C<HH:MM:SS>, with up to nine digits after a decimal point.  The default is
+C<00:00:00>.
+
+=item B<.zone>
+
+C<+HHMM> or C<-HHMM>.  The default is C<-0000>, which stands for UTC.
+When this is parsed, C<Z> is C<-0000>, and C<+HH> and C<+HH:MM> are accepted.
+
+=item B<.text>
+
+The rest of the value, usually the name of a user.  The default is empty.  Its
+parts are words: C<.text[0]> is the first, C<.text[-1]> is the last, and
+C<.text[1:-1]> is all but these two.  C<.text[]> and C<.text[:]> are all words,
+separated by one space.
+
+=item B<.user>
+
+The same as C<.text[0]>.
+
+=item B<.datetime>
+
+The parts are the date, the time, and the zone.
+
+=item B<.unixtime>
+
+The parts are the Unix time and the zone.
+
+=back
+
+=head2 Slices
+
+C<[N]> is the part at index I<N>, which counts from zero.  C<[M:N]> is the
+parts from I<M> up to and excluding I<N>, C<[M:]> is the parts from I<M> on,
+and C<[:N]> is the parts before I<N>.  A negative index counts from the end.
+C<-0> is the end itself, so C<[1:-0]> is the same as C<[1:]>.  A slice that
+selects nothing is empty.
+
+=head2 Variables
+
+These can be read like keywords, but not modified:
+
+=over
+
+=item B<_>
+
+The name of the current file, as it was given.  It is C<-> for the standard
+input.  Its parts are those of C<.name>.
+
+=back
+
+=head2 Interpolation
+
+C<${...}> in the I<value> of C<-i> and C<-I> is replaced by the value of the
+keyword or variable inside, such as C<${Id.date}> or C<${_[-1]}>.  This is also
+done for values from the standard input.  Keywords have the values from before
+any modification.  C<${$}> is a dollar sign, and so is a C<$> without a brace.
+
+In access mode, a I<keyword> that contains C<${> is a template:
+C<-x '${_}: ${Id.version}'>.
+
+=head1 OPTIONS
+
+Options come before files, and can be combined (C<-lex Id>).
+
+=over
+
+=item B<-C> I<codeset>
+
+Set the code sets, as in L<RdKw::I18N::CodeSets/parse>.  This must come before
+all other options.  No environment variable besides the locale has a say.  See
+L</CHARACTER ENCODING>.
+
+=item B<-0>[I<octal>]
+
+Separate records by this byte, for example C<-072> for a colon.  C<-0> alone is
+NUL.  The default is a newline (C<-012>).  It is an error to print a value that
+contains the separator.
+
+=item B<-l>
+
+In access mode, print a newline at the end.  Without this option, the output
+ends with the last value.
+
+In modify mode, the standard input ends with a newline which is not part of the
+last value.  This matters if C<-0> is given.
+
+=item B<-e>
+
+In access mode, print the bytes that escapes stand for.
+
+In modify mode, take values literally: there are no escapes, and no
+interpolation.
+
+=item B<-o> I<file>
+
+Write to I<file>.  See L</OUTPUT FILES>.  C<-o -> is the standard output, which
+is the default in access mode.  In modify mode, the default is to replace each
+input file, or to write to the standard output if that is the standard input.
+There, C<-o> requires that there be one input file.
+
+=item B<-t>
+
+Copy the modification time of the input file to the output file.
+
+=item B<-x> I<keyword>
+
+Print the value of I<keyword>.  This can be repeated.  There is one record for
+each I<keyword> and file.
+
+If I<keyword> is empty, print the values of all keywords in order.  This must
+be the only C<-x>, with one input file.  As with L<ident(1)>, only keywords of
+the form C<$Keyword: value $> count, with white space around the value.
+
+=item B<-X> I<keyword>
+
+The same, but print C<I<keyword>: > before the value.  The empty I<keyword> can
+be left out before another option, before C<-->, and at the end.  C<-X ""> is the
+default if no keyword is given.
+
+=item B<-i> I<keyword>[B<:>I<value>]
+
+Set I<keyword> to I<value>, without leading and trailing spaces and tabs.  This
+can be repeated.
+
+Without I<value>, read one record from the standard input.  All files get the
+same values.  If the file to modify is the standard input as well, it follows
+the last record.
+
+If I<keyword> is empty, set all keywords that C<-x ""> prints, in the same order.
+The standard input must have a record for each of them.  The empty I<keyword>
+can be left out as with C<-X>.
+
+=item B<-I> I<keyword>[B<:>I<value>]
+
+The same, but a record must start with C<I<keyword>: >, as C<-X> prints it.  This
+prefix is removed.
+
+=item B<-h>, B<--help>
+
+Print the usage.
+
+=item B<-V>, B<--version>
+
+Print the version.
+
+=back
+
+=head2 Assignments
+
+Modifying a field keeps the other fields, separated by one space.  An empty value
+resets a field to its default.
+
+=over
+
+=item *
+
+An index such as C<.text[1]> or C<.name[-1]> takes one part.  A slice takes any
+number of parts.
+
+=item *
+
+C<.text> keeps the spaces inside I<value>.  C<.text[]> reduces them to one.
+
+=item *
+
+C<.datetime> takes a date, a date and a time, or all three parts.  ISO 8601
+(C<2026-12-29T08:35:28+01:00>) is accepted.  C<.unixtime> takes a Unix time with or
+without a zone.  A part that is left out takes its default value.
+
+=item *
+
+A slice of C<.datetime> or C<.unixtime> modifies only the parts it selects.  If
+it has an upper bound, as in C<.datetime[0:3]>, all parts must be there.
+
+=item *
+
+C<.zone> modifies the zone alone, so the value is another point in time.
+C<.unixtime[1]> keeps the point in time, and converts the date and time.
+
+=back
+
+=head1 CHARACTER ENCODING
+
+Values are UTF-8, whatever the locale is.  These are escaped as the octal values
+of their bytes (C<\ooo>):
+
+=over
+
+=item *
+
+control characters;
+
+=item *
+
+dollar signs (C<\044>);
+
+=item *
+
+spaces (C<\040>) and tabs (C<\011>) in file names, where they would end the
+name;
+
+=item *
+
+non-ASCII spaces, such as the no-break space;
+
+=item *
+
+bytes that are not UTF-8;
+
+=item *
+
+a backslash (C<\134>) in the name of a file that would otherwise look like an
+escape;
+
+=item *
+
+all non-ASCII characters, if the code set of the standard output is ASCII.  That
+is the case in the C<C> locale, and with C<-C stdout:0>.  This also applies to
+values that are written to a file.
+
+=back
+
+The standard input may always contain UTF-8.  If C<-C> sets the standard input or
+output to anything but ASCII or UTF-8, B<mkident> prints a warning and uses UTF-8.
+
+Arguments and file names are in the code sets of the locale.  To use non-ASCII
+file names in the C<C> locale, pass C<-C 1>.
+
+Only the keywords that are modified change.  The rest of a file can be in any
+encoding, or binary.
+
+=head1 OUTPUT FILES
+
+Output files are replaced atomically: B<mkident> writes F<NAME.XXXXXXXX.tmp> in the
+same directory, and renames it.  In modify mode, all temporary files are written
+before the first rename.  They are removed if there is an error, and on SIGHUP,
+SIGINT, and SIGTERM.  Any other signal can leave them behind.
+
+If the output file is a symbolic link, the file it points to is replaced.  Other
+hard links to a file keep the old contents.
+
+The new file has the mode, owner, group, ACLs, and extended attributes of the
+file it replaces, as far as possible.  If there was no such file, modify mode
+copies them from the input file.
+
+It is an error if the output file exists and is not writable.  A device or a pipe
+is written directly.  A file whose contents would not change is left alone.
+
+=head1 EXIT STATUS
+
+0 on success, 1 on an error, and 2 if the options are wrong.  If there is an error
+before the first rename, no file is modified.
+
+=head1 EXAMPLES
+
+Set the name and time of a new file, which contains C<$Id$>:
+
+    mkident -i 'Id.name:${_}' -i "Id.unixtime:$(date +%s)" -i Id.user:claude foo.c
+
+Use the same time in several files:
+
+    date -u +%Y-%m-%dT%H:%M:%SZ | mkident -i Id.datetime a.c b.c
 
 =cut
 
-use RdKw::Rev::Ident;
+use RdKw::Rev::Ident::App;
+
+exit RdKw::Rev::Ident::App->main;
+
+=head1 SEE ALSO
+
+L<git-mkident(1)>, L<ident(1)>, L<co(1)>, L<RdKw::I18N::CodeSets>
+
+=cut
