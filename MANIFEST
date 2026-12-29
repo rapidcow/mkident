@@ -3,5 +3,6 @@ Changes
 Makefile.PL
 README
 lib/RdKw/Rev/Ident.pm
+script/git-mkident
 script/mkident
 t/00-load.t

@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 10:22:03 -0600 rapidcow $
+# $Id: mkident v0.00_00 2026-12-29 12:45:14 -0600 rapidcow $
 
 use 5.008;
 use strict;
@@ -28,22 +28,43 @@ mkident - access and modify revision identity
   mkident [-C CS]... [-0[OCT]] [-l] [-o -|-o FILE [-t]]
 
   # Access mode (default to -o -)
+  #   -e         Interpret escapes (default is to pass through
+  #              unless non-printable ASCIIs and $.)
   #   -x KEYWD   E(x)tract keyword, [A-Za-z]+ only.  _ denotes the
   #              current file.  Dot notation accesses pseudo-fields
-  #              notably used for our $Id string.  specifically
-  #                 .name     (mandatory)
+  #              notably used for our $Id string.  specifically:
+  #                 .name     (mandatory; default to -.  Should be
+  #                            a Unix-style path.  Should use VIS_
+  #                            OCTAL escapes and should be UTF-8.)
+  #                 .name[-1] (basename)
+  #                 .name[1:] (dirname; slash-separated)
   #                 .version  (optional; starts with v)
-  #                 .date     (mandatory; YYYY-MM-DD or YYYY/MM/DD)
-  #                 .time     (mandatory; HH:MM:SS[.fffffffff])
-  #                 .zone     (mandatory; -0000 (UTC) -ZZZZ +ZZZZ)
+  #                 .date     (mandatory; YYYY-MM-DD or YYYY/MM/DD;
+  #                             default to 1970-01-01.)
+  #                 .time     (mandatory; HH:MM:SS[.fffffffff];
+  #                             default to 00:00:00.)
+  #                 .zone     (mandatory; -0000 (UTC) -ZZZZ +ZZZZ;
+  #                             default to -0000.)
   #                 .text     (optional; freeform text (though this
   #                            is conventionally the user's $LOGNAME;
   #                            excludes the terminating space.))
   #                 .text[]   (likewise, but normalized with space
   #                            (like awk $0 with FS=" " then $1=$1))
+  #                 .text[:]  (synonym)
   #                 .text[0]  (first word, like awk $1)
   #                 .text[-1] (last word, like awk $NF)
-  #              Exactly one record is emitted.
+  #                 .text[1:] (all but first word)
+  #                 .text[1:-0] (explicit (-0 is short for @text-0))
+  #                 .text[1:-1] (all but first and last word)
+  #                 .datetime  (equivalent to .date, .time. zone
+  #                             joined by space)
+  #                 .unixtime  (unix epoch/timestamp plus time zone)
+  #                 .unixtime[0]  (unix epoch alone)
+  #                 .user     (alias of text[0])
+  #              Exactly one record is emitted.  (All fields are
+  #              omissible, though mandatory fields are determined
+  #              by position and always parsed.)
+  #              Variables are interpolated!
   #   -X KEYWD   Same but with "KEYWD: " prepended.
   mkident [-x KEYWD]... [-X KEYWD]... [--] [-|FILE] [FILE]...
   #   -x ""      Print all keyword values in order.
@@ -52,12 +73,25 @@ mkident - access and modify revision identity
   mkident [-X [""]]  [--] [-|FILE]
 
   # Modify mode (default to -o FILE)
+  #   -e         Disable interpolation and octal escapes.
   #   -i KEYWD   (I)nsert keyword.  is read from standard input.
   #              Consumes exactly one record.  Keyword may be a
   #              pseudo-field, but may not be _ (it is readonly).
   #              (Leading and trailing spaces are stripped.
   #               Writing to .text[] is subject to [\t ]+ normal-
-  #               ization, even if they are internal spaces.)
+  #               ization, even if they are internal spaces.
+  #               Writing to .date, .time, .zone parses the value.
+  #               .datetime accepts date[time[zone]] or ISO date
+  #                  (Slices assign only the named portion;
+  #                   .datetime or .datetime[:] or .datetime[0:] is flexible;
+  #                   .datetime[0:-0] or [0:3] requires all three be present.)
+  #               .unixtime accepts epoch[zone]
+  #                  (Slices assign only the named portion.))
+  #              Assignments do not change across runs.
+  #              Assignments slurp the input file, if input is
+  #              stdin and not a FILE, and interpolation variables
+  #              are found in the -i/-I assignments corresponding
+  #              to stdin.
   #   -I KEYWD   Same except the "KEYWD: *" prefix is stripped.
   #   -i KEYWD:VALUE   Insert keyword with value.  Leading space stripped.
   #   -I KEYWD:VALUE   Same.
@@ -65,9 +99,9 @@ mkident - access and modify revision identity
         [--] [-|FILE] [FILE]...
   #   -i ""      Insert keyword with values in the order they
   #              appear in.  This is atomic EXCEPT for `-o -'.
-  mkident [-i [""]]  [--] [-|FILE]
+  mkident [-i [""]]  [--] [FILE]
   #   -I ""      Same except the "KEYWD: *" prefix is stripped.
-  mkident [-I [""]]  [--] [-|FILE]
+  mkident [-I [""]]  [--] [FILE]
 
 =cut
 

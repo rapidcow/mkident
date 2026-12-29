@@ -24,9 +24,11 @@ my %WriteMakefileArgs = (
 		'RdKw::I18N::CodeSets' => '0',
 	},
 	EXE_FILES => [
+		'script/git-mkident',
 		'script/mkident',
 	],
 	MAN1PODS => {
+		'script/git-mkident' => 'blib/man1/git-mkident.1',
 		'script/mkident' => 'blib/man1/mkident.1',
 	},
 	dist  => { COMPRESS => 'gzip -9f', SUFFIX => 'gz' },
