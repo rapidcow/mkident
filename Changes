@@ -1,6 +1,22 @@
 Revision history for mkident
 
 
+0.00_01  2026-12-29  AI
+    + mkident: ${_.atime}, ${_.mtime}, ${_.ctime} (with .date,
+      .time, .zone, .datetime, .unixtime) and ${_.size}
+    + mkident: an empty slice, as in ${_[]}, normalizes a path
+    + mkident -Z[i]: -0000 if the local time zone has offset 0
+    + git-mkident: ${git_ident.a} and ${git_ident.c}, as in
+      git var; author and committer are aliases of a and c
+    + git-mkident -w: git_HEAD.a and git_HEAD.c can be modified
+    + git-mkident -w: print the new commit and a diffstat, and
+      say what changed in the reflog
+    * git-mkident -Z is -Zi, and no longer -Zac.  -Za and -Zc
+      turn only +0000 into -0000, with or without -p.
+    * git-mkident -w: ${git_HEAD.c} is the old committer, even
+      if HEAD was the last commit to modify the file.
+    + RdKw::Rev::Ident: put, local_zone
+
 0.00_00  2026-12-29  AI
     + mkident: access and modify revision identity
     + git-mkident: mkident with git variables, for the
