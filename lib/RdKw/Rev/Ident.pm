@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -79,7 +79,8 @@ Return undef if it is malformed.
 =item B<take>( I<value>, I<kind>, I<slice> )
 
 The part of a value that I<slice> (C<1:-1>) selects.  The I<kind> is
-C<path>, C<words>, or C<chars>.
+C<path>, C<words>, or C<chars>.  The empty slice normalizes a path: it removes
+empty parts and C<.>, and each C<..> with the part before it.
 
 =item B<epoch>( I<date>, I<time>, I<zone> )
 
@@ -271,6 +272,26 @@ sub _split
 		: split(/[ \t]+/, _strip($s));
 }
 
+# This does not look at the file system, so `link/..' becomes `.'.  POSIX gives
+# a meaning to exactly two leading slashes.
+sub _normpath
+{
+	my ($s) = @_;
+	return '' if $s eq '';
+	my ($root) = ($s =~ m{\A(//(?!/)|/?)});
+	my @part;
+	foreach my $p (split /\/+/, $s) {
+		next if $p eq '' || $p eq '.';
+		if ($p ne '..' || (@part ? $part[-1] eq '..' : !length $root)) {
+			push @part, $p;
+		} else {
+			pop @part;
+		}
+	}
+	my $path = $root . join '/', @part;
+	length $path ? $path : '.';
+}
+
 my %GLUE = ( path => '/', chars => '', words => ' ' );
 
 sub take
@@ -278,6 +299,7 @@ sub take
 	my ($s, $kind, $slice) = @_;
 	return $s unless defined $slice;
 	exists $GLUE{$kind} or die diag("[%s] should follow a field with parts", $slice) . "\n";
+	return _normpath($s) if $kind eq 'path' && $slice eq '';
 	my @part = _split($s, $kind);
 	my ($from, $n) = _range($slice, scalar @part);
 	$n ? join($GLUE{$kind}, @part[$from .. $from + $n - 1]) : '';
@@ -457,6 +479,7 @@ sub assign
 	if ($field eq 'datetime' || $field eq 'unixtime') {
 		$self->_assign_time($field, defined $slice ? $slice : '', $value);
 	} elsif (defined $slice) {
+		$value = _normpath($value) if $kind eq 'path' && $slice eq '';
 		my @part = _split($self->{$field}, $kind);
 		my ($from, $n, undef, $one) = _range($slice, scalar @part);
 		# The first and the last word of an empty text are the word to add.

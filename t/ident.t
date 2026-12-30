@@ -5,11 +5,11 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 89;
+use Test::More tests => 101;
 
 use RdKw::Rev::Ident qw(
 	keywords find_keyword from_bytes to_bytes escape unescape_unicode
-	epoch from_epoch);
+	take epoch from_epoch);
 
 my $CLASS = 'RdKw::Rev::Ident';
 my $VALUE = 'a/b/c.pm v0.01_00 2026-12-29 08:35:28 -0600 me  and	you';
@@ -48,6 +48,16 @@ foreach (
 	my ($field, $slice, $want) = @$_;
 	is(get($field, $slice), $want, "read .$field" . (defined $slice ? "[$slice]" : ''));
 }
+foreach (
+	[ 'a//b/' => 'a/b' ], [ './a/./b' => 'a/b' ], [ 'a/../b' => 'b' ], [ 'a/..' => '.' ],
+	[ '../../a' => '../../a' ], [ '/../a' => '/a' ], [ '///a' => '/a' ], [ '//a' => '//a' ],
+	[ '-' => '-' ], [ '...' => '...' ],
+) {
+	my ($path, $want) = @$_;
+	is(take($path, 'path', ''), $want, "`$path' is normalized");
+}
+is(take('./a//b', 'path', ':'), './a//b', '... but [:] keeps all parts');
+is($CLASS->parse('x')->assign('name', '', './a//b')->format, 'a/b 1970-01-01 00:00:00 -0000', 'write .name[]');
 is(get(datetime => undef, ''), '1970-01-01 00:00:00 -0000', 'the default time');
 is(get(name => undef, ''), '-', 'the default name');
 is($CLASS->parse('x 2020/01/02')->format, 'x 2020/01/02 00:00:00 -0000', 'missing fields are added');

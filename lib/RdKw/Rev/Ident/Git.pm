@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -34,7 +34,7 @@ use File::Spec;
 use IPC::Open2 qw( open2 );
 use POSIX qw( strftime );
 
-use RdKw::I18N::CodeSets::Functions qw( diag to_fs );
+use RdKw::I18N::CodeSets::Functions qw( diag qq_ascii to_fs );
 use RdKw::Rev::Ident qw( from_bytes from_epoch );
 use RdKw::Rev::Ident::Output;
 
@@ -389,7 +389,8 @@ sub do_write
 	my $lock = $entry{index} ? $self->_lock_index($entry{index}) : undef;
 
 	# From here on, there are only renames.
-	_git('', qw( update-ref -m ), 'mkident: rewrite', 'HEAD', $commit, $self->{head})
+	_git('', qw( update-ref -m ), _reflog_message(map { $_->[2] } @{ $entry{HEAD} || [] }),
+		'HEAD', $commit, $self->{head})
 		if defined $commit;
 	$_->commit foreach @out;
 	if (defined $lock) {
@@ -403,6 +404,37 @@ sub do_write
 			or die diag("cannot replace the index: %m") . "\n";
 		RdKw::Rev::Ident::Output::forget($lock);
 	}
+	$self->_report($commit) if defined $commit;
+}
+
+# This is one argument of a command, and Linux allows 128 KiB for that.
+my $MAX_MESSAGE = 65536;
+
+sub _reflog_message
+{
+	my (@name) = @_;
+	@name or return 'mkident: change time zones';
+	my $mesg = 'mkident: stamp ' . join ', ', map { qq_ascii(from_bytes($_)) } @name;
+	length $mesg <= $MAX_MESSAGE ? $mesg
+		: sprintf 'mkident: stamp %d files', scalar @name;
+}
+
+# Describe the new HEAD in the way that git commit does.
+sub _report
+{
+	my ($self, $commit) = @_;
+	my ($ref, $status) = _try_git('', qw( symbolic-ref -q HEAD ));
+	chomp $ref;
+	$ref = 'detached HEAD' if $status != 0;
+	$ref =~ s/\Arefs\/heads\///;
+	my ($head) = split /\n\n/, $self->{head_raw}, 2;
+	$ref .= ' (root-commit)' if $head !~ /^parent /m;
+	my ($oid, $subject) = split / /, _git_line(qw( log -1 --no-show-signature --no-color
+		--encoding=UTF-8 ), '--format=%h %s', $commit, '--'), 2;
+	my $s = "[$ref $oid] $subject\n" . _git('', qw( diff-tree --stat --no-color
+		--no-ext-diff --no-textconv ), $self->{head}, $commit);
+	RdKw::Rev::Ident::App::_print(Encode::encode($self->{ascii} ? 'ascii' : 'UTF-8',
+		Encode::decode('UTF-8', $s, Encode::FB_PERLQQ()), Encode::FB_PERLQQ()));
 }
 
 # Put new contents in the index that GIT_INDEX_FILE names.

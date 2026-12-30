@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-29 20:50:04 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-30 00:09:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -134,7 +134,17 @@ in the work tree have been replaced.  Its other entries are kept.
 C<-w> edits the commit object.  The parents, the message, and the author's name and
 time are kept.  The tree is new, and so is the committer unless C<-p> is given.
 Signatures of the commit are removed, since they would be invalid.  No hooks are run.
-C<HEAD@{1}> is the old commit.
+C<HEAD@{1}> is the old commit.  The reflog message is C<mkident: stamp> and the files
+that changed in HEAD, as paths from the top level in ASCII Perl strings, or their number
+if the list is longer than 64 KiB.
+
+This prints the branch, the new commit, and a diffstat from the old HEAD to the new one:
+
+    [master 1a2b3c4] Fix the parser
+     foo.c | 2 +-
+     1 file changed, 1 insertion(+), 1 deletion(-)
+
+If HEAD points to a ref that is not a branch, the full name of the ref is printed.
 
 HEAD is left alone if no file in it changes, and C<-Z> has nothing to change either.
 It is an error to use C<-w> during a merge, a cherry-pick, or a revert.

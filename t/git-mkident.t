@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 76;
+	plan tests => 83;
 }
 
 $ENV{HOME} = $dir;
@@ -150,7 +150,9 @@ git(qw( reset -q --hard ));
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
 	is(dry_run('-wn', '-wn', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
 		'-n says what -w would write');
-	ok_run('-w', '-w', @SET, $f);
+	like(ok_run('-w', '-w', @SET, $f),
+		qr/\A\[\S+ [0-9a-f]+\] rename\n sub dir\/g +\| +2 \+-\n 1 file changed, 1 insertion\(\+\), 1 deletion\(-\)\n\z/,
+		'... prints the commit and a diffstat');
 }
 is(status(), '', '-w leaves nothing to commit');
 is(blob_id("HEAD:$f"), $WANT, '... and HEAD has the value');
@@ -162,6 +164,7 @@ is(git(qw( rev-parse HEAD@{1} )), $second, '... and the old commit is in the ref
 {
 	my $head = git(qw( rev-parse HEAD ));
 	ok_run('-w again', '-w', @SET[2, 3], $f);
+	is(git(qw( log -g -1 --format=%gs )), 'mkident: stamp "sub dir/g"', '... has a reflog message');
 	is(git(qw( rev-parse HEAD )), $head, '... does nothing if nothing changes');
 }
 
@@ -182,6 +185,21 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	local $ENV{TZ} = 'GMT0';
 	mkident('-w', '-i', 'Id.user:y', $f);
 	like(header('committer'), qr/ \+0000\z/, '... but +0000 for GMT');
+}
+
+# --- the report
+{
+	my $branch = git(qw( symbolic-ref --short HEAD ));
+	like(ok_run('-w on a branch', '-w', '-i', 'Id.user:b', $f), qr/\A\[\Q$branch\E [0-9a-f]/, '... prints its name');
+	git(qw( update-ref refs/notes/commits HEAD ));
+	git(qw( symbolic-ref HEAD refs/notes/commits ));
+	like((mkident('-w', '-i', 'Id.user:c', $f))[0], qr/\A\[refs\/notes\/commits [0-9a-f]/, 'another ref has its full name');
+	git(qw( checkout -q --detach ));
+	like((mkident('-w', '-i', 'Id.user:d', $f))[0], qr/\A\[detached HEAD [0-9a-f]/, 'a detached HEAD');
+	git('symbolic-ref', 'HEAD', "refs/heads/$branch");
+	git(qw( reset -q --hard ));
+	is((mkident('-a', '-i', 'Id.user:e', $f))[0], '', '-a prints nothing');
+	git(qw( reset -q --hard ));
 }
 
 # --- signatures

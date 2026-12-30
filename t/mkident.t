@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 87;
+use Test::More tests => 98;
 
 use Encode qw( encode );
 use FindBin;
@@ -42,6 +42,16 @@ is_run([ '-x', '', 'a.c' ], '', "$ID\n5\n", '-x ""');
 is_run([ qw( -X -- a.c ) ], '', "Id: $ID\nRev: 5\n", '-X without a keyword');
 is_run([ qw( -0x Id.name[-1] -XRev a.c ) ], '', "a.c\0Rev: 5\0", '-0');
 is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-:', 'files, in order');
+{
+	spew('st', '$Id: a/./b $ ');
+	utime 1000, 2000, 'st';
+	is_run([ '-x', 'Id.name', '-x', '${_.size} ${_.atime} ${_.mtime}', 'st' ], '', "a/./b\n13 1000 2000\n", 'the status of a file');
+	is_run([ qw( -x _.ctime st ) ], '', (stat 'st')[10] . "\n", '_.ctime');
+	is_run([ qw( -x _[] -x Id.name[] .///./st ) ], '', "st\na/b\n", 'normalized paths');
+	is_run([ '-tiId.unixtime:${_.mtime}', 'st' ], '', '', 'the date from _.mtime');
+	is(join(' ', slurp('st'), (stat 'st')[9]), '$Id: a/./b 1970-01-01 00:33:20 -0000 $  2000', '... is what the file keeps');
+	fails([ qw( -x _.mode st ) ], '', qr/unknown variable/, 1, 'another part of the status');
+}
 is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', "a.c=v1\n", 'a template');
 fails([ qw( -072 -x Id.time a.c ) ], '', qr/should not contain the separator \\072/, 1, 'a value with the separator');
 fails([ qw( -x Nope a.c ) ], '', qr/`a\.c' should have the keyword \$Nope\$/, 1, 'a missing keyword');

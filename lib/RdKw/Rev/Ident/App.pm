@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -289,8 +289,23 @@ sub context
 sub _bytes
 {
 	my ($self, $ctx) = @_;
-	$ctx->{bytes} = $self->_slurp($ctx->{file}) unless defined $ctx->{bytes};
+	unless (defined $ctx->{bytes}) {
+		# Reading the file can change its access time.
+		$self->_stat($ctx->{file});
+		$ctx->{bytes} = $self->_slurp($ctx->{file});
+	}
 	$ctx->{bytes};
+}
+
+# The status of a file from before it is read or written
+sub _stat
+{
+	my ($self, $file) = @_;
+	$self->{stat}->{$file} ||= do {
+		my @st = $file eq '-' ? stat STDIN : stat to_fs($file, { prog => undef });
+		@st or die diag("cannot read %q: %m", $file) . "\n";
+		\@st;
+	};
 }
 
 # --- values
@@ -302,11 +317,17 @@ sub literal
 	(escape(from_bytes($bytes, 1), $kind, $self->{ascii}), $kind);
 }
 
+my %STAT = (size => 7, atime => 8, mtime => 9, ctime => 10);
+
 # The value and kind of a variable, or nothing if there is no such variable
 sub variable
 {
 	my ($self, $ctx, $name, $field) = @_;
-	return unless $name eq '_' && !defined $field;
+	return unless $name eq '_';
+	if (defined $field) {
+		exists $STAT{$field} or return;
+		return ($self->_stat($ctx->{file})->[$STAT{$field}], 'atom');
+	}
 	$self->literal(Encode::encode('UTF-8', $ctx->{file}), 'path');
 }
 
