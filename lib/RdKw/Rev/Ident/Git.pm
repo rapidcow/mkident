@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_02 2026-12-30 10:38:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -577,7 +577,7 @@ sub _note_head
 	my $h = $self->{header_old};
 	foreach my $who (qw( author committer )) {
 		my ($old, $new) = map { from_bytes(_decode_line($h, $_->{$who})) } $h, $self->{new_header};
-		push @{ $self->{changes} }, diag('HEAD: %s: %#Q -> %#Q', $who, $old, $new) if $old ne $new;
+		push @{ $self->{changes} }, diag('HEAD: %s: %Q -> %Q', $who, $old, $new) if $old ne $new;
 	}
 }
 

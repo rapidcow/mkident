@@ -50,7 +50,7 @@ sub ok_run
 sub dry_run
 {
 	my $out = ok_run(@_);
-	$out =~ s/^.*: [am]time: .*\n//mg;
+	$out =~ s/^.*: _\.[am]time: .*\n//mg;
 	$out =~ s/^HEAD: committer: .*\n//mg;
 	$out;
 }
@@ -142,7 +142,7 @@ is(id($f), undef, '... and writes nothing');
 	my $text = slurp($f);
 	spew($f, "\$Id: old \$\n");
 	is(dry_run('-an', '-an', '-i', 'Id:new', $f),
-		"`$f': Id: old -> new\n:`$f': Id: \"\" -> new\nWould write `$f'\nWould write :`$f'\n",
+		"`$f': Id: \"old\" -> \"new\"\n:`$f': Id: \"\" -> \"new\"\nWould write `$f'\nWould write :`$f'\n",
 		'... and what differs between the places');
 	spew($f, $text);
 }

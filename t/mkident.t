@@ -129,7 +129,7 @@ sub is_dry
 	my ($args, $in, $want, $name) = @_;
 	my ($out, $err, $status) = mkident($in, @$args);
 	is($status, 0, "$name: status") or diag $err;
-	$out =~ s/^.*: [am]time: .*\n//mg;
+	$out =~ s/^.*: _\.[am]time: .*\n//mg;
 	is($out, $want, $name);
 }
 {
@@ -142,15 +142,15 @@ sub is_dry
 		. "Would write n1\nWould write `n 2'\n", '-n prints what would change');
 	is(slurp('n1'), '$Id: x v1 $', '... and writes nothing');
 	is_dry([ qw( -nI Id.version:v2 -o new n1 ) ], '', "n1: Id: \"x v1\" -> \"x v2 $T0\"\nWould write new\n", '-n and -o');
-	is_dry([ qw( -ni Id:y n1 ) ], '', "n1: Id: \"x v1\" -> y\nWould write n1\n", '-n quotes only if needed');
+	is_dry([ qw( -ni Id:y n1 ) ], '', "n1: Id: \"x v1\" -> \"y\"\nWould write n1\n", '-n always quotes values');
 	ok(!-e 'new', '... does not make the file') or diag slurp('new');
 	utime 1000, 2000, 'n1';
 	utime 3000, 4000, 'n3';
 	like((mkident('', qw( -ni Id:y n1 )))[0],
-		qr/^n1: atime: \S+ -> [0-9.]{10,}\nn1: mtime: 2000 -> [0-9.]{10,}\nWould/m, '-n prints the times');
+		qr/^n1: _\.atime: \S+ -> [0-9.]{10,}\nn1: _\.mtime: 2000 -> [0-9.]{10,}\nWould/m, '-n prints the times');
 	unlike((mkident('', qw( -nti Id:y n1 )))[0], qr/time:/, '... which -t keeps');
-	like((mkident('', qw( -nti Id:y -o n3 n1 )))[0], qr/^n3: mtime: 4000 -> 2000\n/m, '... or copies to another file');
-	like((mkident('', qw( -nti Id:y -o new n1 )))[0], qr/^new: mtime: "" -> 2000\n/m, '... even a new one');
+	like((mkident('', qw( -nti Id:y -o n3 n1 )))[0], qr/^n3: _\.mtime: 4000 -> 2000\n/m, '... or copies to another file');
+	like((mkident('', qw( -nti Id:y -o new n1 )))[0], qr/^new: _\.mtime: "" -> 2000\n/m, '... even a new one');
 	is((stat 'n1')[9], 2000, '... and does not touch');
 	fails([ qw( -ni Id.date:x n1 ) ], '', qr/should be a valid/, 1, '-n still checks values');
 	is(join('|', mkident('', qw( -nx Id n1 ))), "x v1\n|Nothing to modify.\n|0", '-n in access mode');
@@ -160,18 +160,18 @@ sub is_dry
 	is_run([ qw( -ni Id.version:v2 n3 ) ], '', "Nothing to modify.\n", '-n when nothing would change');
 	is_run([ qw( -nqi Id:y n1 ) ], '', '', '-nq');
 	is_run([ qw( -i Id.version:v2 n3 ) ], '', '', 'nothing changes');
-	is_dry([ qw( -ti Id:y n1 ) ], '', "n1: Id: \"x v1\" -> y\nWrote n1\n", 'the report without -n');
+	is_dry([ qw( -ti Id:y n1 ) ], '', "n1: Id: \"x v1\" -> \"y\"\nWrote n1\n", 'the report without -n');
 	utime 1000, 2000, 'n1';
 	my ($out) = mkident('', qw( -i Id:z n1 ));
-	like($out, qr/^n1: mtime: 2000 -> ([0-9]+)/m, '... prints the times');
-	is($out =~ /^n1: mtime: 2000 -> ([0-9]+)/m && $1, (stat 'n1')[9], '... that the file has');
+	like($out, qr/^n1: _\.mtime: 2000 -> ([0-9]+)/m, '... prints the times');
+	is($out =~ /^n1: _\.mtime: 2000 -> ([0-9]+)/m && $1, (stat 'n1')[9], '... that the file has');
 	is_run([ qw( -x Id -o new n1 ) ], '', "Wrote new\n", 'the report in access mode');
 	is_run([ qw( -i Id:q -o - n1 ) ], '', '$Id: q $', 'no report if the output is the file');
 	mkdir 'd' or die;
 	SKIP: {
 		eval { symlink '../n1', 'd/l1'; } && symlink 'd/l1', 'l2' or skip 'no symbolic links', 2;
-		is_dry([ qw( -ni Id:w l2 ) ], '', "l2: Id: z -> w\nWould write l2 -> d/../n1\n", '-n and symbolic links');
-		is_dry([ qw( -i Id:w l2 ) ], '', "l2: Id: z -> w\nWrote l2 -> d/../n1\n", '... and without -n');
+		is_dry([ qw( -ni Id:w l2 ) ], '', "l2: Id: \"z\" -> \"w\"\nWould write l2 -> d/../n1\n", '-n and symbolic links');
+		is_dry([ qw( -i Id:w l2 ) ], '', "l2: Id: \"z\" -> \"w\"\nWrote l2 -> d/../n1\n", '... and without -n');
 	}
 	spew('p1', '$Id$');
 	(undef, undef, my $status) = mkident('$Id$', qw( -qi Id:both p1 - ));

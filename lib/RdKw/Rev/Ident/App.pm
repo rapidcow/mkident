@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:38:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -663,7 +663,7 @@ sub _note_changes
 	foreach my $k (@found) {
 		my $old = from_bytes($k->{value});
 		next if $old eq $k->{new};
-		my $change = diag('%s: %#Q -> %#Q', $k->{key}, $old, $k->{new});
+		my $change = diag('%s: %Q -> %Q', $k->{key}, $old, $k->{new});
 		next if $self->{noted}->{ $ctx->{file} }->{$change}++;
 		push @{ $self->{changes} }, "$label: $change";
 	}
@@ -698,7 +698,7 @@ sub note_times
 		@new = (Time::HiRes::stat($path))[8, 9] unless @new;
 		map {
 			my ($old, $new) = map { _format_time($_) } $old[8 + $_], $new[$_];
-			$old eq $new ? () : diag('%#q: %s: %#Q -> %#Q', $to, ('atime', 'mtime')[$_], $old, $new);
+			$old eq $new ? () : diag('%#q: %s: %#Q -> %#Q', $to, ('_.atime', '_.mtime')[$_], $old, $new);
 		} 0, 1;
 	};
 }
