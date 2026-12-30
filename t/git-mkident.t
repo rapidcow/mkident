@@ -315,7 +315,7 @@ is(id($f), 'a v1', '... modify the file');
 	git(qw( reset -q --hard ));
 	is((mkident('-aq', '-i', 'Id.user:e', $f))[0], '', '-aq prints nothing');
 	is((mkident('-wq', '-i', 'Id.user:e', $f))[0], '', '... and neither does -wq');
-	is((mkident('-wn'))[0], "Nothing to modify.\n", '-wn alone');
+	is((mkident('-wn'))[0], "", '-wn alone');
 	is((mkident(qw( -vgit_HEAD=x -x git_HEAD ), $f))[0], "x\n", '-v shadows git_HEAD');
 	is((mkident('-wq', '-v', 'who=X Y', '-i', 'git_HEAD.a.n:${who}'))[2], 0, '-v and git_HEAD');
 	like(header('author'), qr/\AX Y </, '... needs no file');

@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:38:04 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:42:33 -0000 claude $
 
 use 5.008;
 use strict;
@@ -486,8 +486,6 @@ sub do_read
 		return;
 	}
 	_print($out);
-	# The standard output is for the values.
-	print STDERR "Nothing to modify.\n" if $opt->{n} && !$opt->{q};
 }
 
 sub _format_record
@@ -720,7 +718,6 @@ sub report
 	my $did = $opt->{n} ? 'Would write' : 'Wrote';
 	my @line = map { ref $_ ? $_->() : $_ } @{ $self->{changes} || [] };
 	push @line, map { "$did $_" } @files;
-	push @line, 'Nothing to modify.' if $opt->{n} && !@line;
 	_print(join '', map { Encode::encode('UTF-8', "$_\n") } @line);
 }
 

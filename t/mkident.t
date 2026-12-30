@@ -153,11 +153,11 @@ sub is_dry
 	like((mkident('', qw( -nti Id:y -o new n1 )))[0], qr/^new: _\.mtime: "" -> 2000\n/m, '... even a new one');
 	is((stat 'n1')[9], 2000, '... and does not touch');
 	fails([ qw( -ni Id.date:x n1 ) ], '', qr/should be a valid/, 1, '-n still checks values');
-	is(join('|', mkident('', qw( -nx Id n1 ))), "x v1\n|Nothing to modify.\n|0", '-n in access mode');
+	is(join('|', mkident('', qw( -nx Id n1 ))), "x v1\n||0", '-n in access mode');
 	is(join('|', mkident('', qw( -nqx Id n1 ))), "x v1\n||0", '... and -q');
 	is_run([ qw( -nx Id -o new n1 ) ], '', "Would write new\n", '... and -o');
 	ok(!-e 'new', '... which writes nothing') or diag slurp('new');
-	is_run([ qw( -ni Id.version:v2 n3 ) ], '', "Nothing to modify.\n", '-n when nothing would change');
+	is_run([ qw( -ni Id.version:v2 n3 ) ], '', "", '-n when nothing would change');
 	is_run([ qw( -nqi Id:y n1 ) ], '', '', '-nq');
 	is_run([ qw( -i Id.version:v2 n3 ) ], '', '', 'nothing changes');
 	is_dry([ qw( -ti Id:y n1 ) ], '', "n1: Id: \"x v1\" -> \"y\"\nWrote n1\n", 'the report without -n');

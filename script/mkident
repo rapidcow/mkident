@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_02 2026-12-30 10:38:04 -0000 claude $
+# $Id: mkident v0.00_02 2026-12-30 10:42:33 -0000 claude $
 
 use 5.008;
 use strict;
@@ -211,8 +211,7 @@ There, C<-o> requires that there be one input file.
 
 Write no file.  The report says C<Would write> instead of C<Wrote>, and has the current
 time as the new times, or with C<-t>, those of the input file.  If there is nothing to
-write, print C<Nothing to modify.>  In access mode, this goes to the standard error,
-since the standard output has the values.
+write, print nothing.  In access mode, this only matters with C<-o>.
 
 Values are read and checked as usual, but whether the files are writable is not.
 In modify mode, there must be an output file.
