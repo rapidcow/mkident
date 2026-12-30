@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 103;
+use Test::More tests => 104;
 
 use RdKw::Rev::Ident qw(
 	keywords find_keyword from_bytes to_bytes escape unescape_unicode
@@ -58,7 +58,8 @@ foreach (
 }
 is(put('a b c', 'words', '1:', 'x y z'), 'a x y z', 'put');
 is(put('a/b', 'path', 1, 'c'), 'a/c', '... in a path');
-is(take('./a//b', 'path', ':'), './a//b', '... but [:] keeps all parts');
+is(take('./a//b', 'path', ':'), 'a/b', '... as with [:]');
+is(take('a b c', 'words', '0,1'), "a\0b", 'a range includes the end');
 is($CLASS->parse('x')->assign('name', '', './a//b')->format, 'a/b 1970-01-01 00:00:00 -0000', 'write .name[]');
 is(get(datetime => undef, ''), '1970-01-01 00:00:00 -0000', 'the default time');
 is(get(name => undef, ''), '-', 'the default name');

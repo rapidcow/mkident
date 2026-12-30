@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:42:33 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_03 2026-12-30 14:40:06 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -33,9 +33,9 @@ use Time::HiRes ();
 use RdKw::I18N::CodeSets ();
 use RdKw::I18N::CodeSets::Functions qw( diag getenv tagmsg to_fs un_argv un_fs );
 use RdKw::Rev::Ident qw(
-	keywords find_keyword
+	keywords find_keyword find_keywords
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take from_epoch local_zone);
+	parse_ref take pick from_epoch local_zone);
 use RdKw::Rev::Ident::Output;
 
 sub main
@@ -87,7 +87,7 @@ sub usage
 	my ($class, $prog) = @_;
 	my $common = '[-C codeset]... [-0[octal]] [-e] [-q] [-Z[i]] [-v var=value]... [-E name]...';
 	<<EOF;
-usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [-V template]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
@@ -96,7 +96,7 @@ EOF
 # A usage error is thrown as a reference to its message.
 sub _usage { my $mesg = shift; die \$mesg; }
 
-sub flags { 'ehnqtV'; }
+sub flags { 'ehnqt'; }
 
 sub new
 {
@@ -104,18 +104,29 @@ sub new
 	bless { %opt, sep => "\n", refs => [], opt => {}, vars => {} }, $class;
 }
 
-# Parse the options, and return the files.
+# Parse the options, and return the files.  Options can follow files.  This is not
+# Getopt::Long, since -0 works like that of perl.
 sub parse_opts
 {
 	my ($self, @args) = @_;
 	my $opt = $self->{opt};
 	my $flags = $self->flags;
-	while (@args && $args[0] =~ /\A-(.+)\z/s) {
+	my @files;
+	while (@args) {
+		my $first = shift @args;
+		if ($first eq '--') {
+			push @files, @args;
+			last;
+		}
+		if ($first eq '--help' || $first eq '--version') {
+			$opt->{$first eq '--help' ? 'h' : 'V'} = 1;
+			next;
+		}
+		unless ($first =~ /\A-(.+)\z/s) {
+			push @files, $first;
+			next;
+		}
 		my $rest = $1;
-		shift @args;
-		last if $rest eq '-';
-		$rest = 'h' if $rest eq '-help';
-		$rest = 'V' if $rest eq '-version';
 		while (length $rest) {
 			my $c = substr $rest, 0, 1, '';
 			if ($c eq '0') {
@@ -124,11 +135,11 @@ sub parse_opts
 				my $o = length $digits ? oct $digits : 0;
 				$o <= 0377 or _usage(diag("-0%s should be at most -0377", $digits));
 				$self->{sep} = chr $o;
-			} elsif ($c =~ /\A[iIxXovE]\z/) {
+			} elsif ($c =~ /\A[iIxXVovE]\z/) {
 				my $arg = $rest;
 				$rest = '';
 				if (!length $arg) {
-					# No keyword starts with a dash, so -X, -i, and -I may
+					# No keyword starts with a dash, so -X, -V, -i, and -I may
 					# come without one.
 					if (@args && ($args[0] !~ /\A-/ || $c =~ /\A[xovE]\z/)) {
 						$arg = shift @args;
@@ -150,11 +161,13 @@ sub parse_opts
 					defined $value
 						or die diag("the environment should have the variable %q", $arg) . "\n";
 					$self->{vars}->{"env_$arg"} = $value;
+				} elsif ($c eq 'V' && !length $arg) {
+					$opt->{V} = 1;
 				} else {
 					push @{ $self->{refs} }, [ $c, $arg ];
 				}
 			} elsif ($c eq 'C') {
-				_usage('-C should come before all other options');
+				_usage('-C should come before all other arguments');
 			} elsif ($self->parse_flag($c, \$rest)) {
 				next;
 			} elsif (index($flags, $c) >= 0) {
@@ -164,7 +177,7 @@ sub parse_opts
 			}
 		}
 	}
-	@args;
+	@files;
 }
 
 # -Z takes nothing but the letters glued to it.
@@ -194,14 +207,14 @@ sub run
 		return 0;
 	}
 	if ($opt->{V}) {
-		_print(Encode::encode('UTF-8', "$self->{prog} $VERSION\n"));
+		_print(Encode::encode('UTF-8', "$VERSION") . $self->{sep});
 		return 0;
 	}
 
 	my @refs = @{ $self->{refs} };
 	my @write = grep { $_->[0] =~ /\A[iI]\z/ } @refs;
 	@write && @write < @refs
-		and _usage('-x and -X should be used without -i and -I');
+		and _usage('-x, -X, and -V should be used without -i and -I');
 	@refs > 1 && grep { $_->[1] eq '' } @refs
 		and _usage('an empty keyword should be the only one');
 	$self->{write} = $self->is_write;
@@ -255,32 +268,30 @@ sub _parse_keyword
 	my ($self, $flag, $arg) = @_;
 	my %r = (flag => $flag, label => $arg);
 	return \%r if $arg eq '';
+	if ($flag eq 'V') {
+		$r{template} = $arg;
+		return \%r;
+	}
 	if ($self->{write}) {
 		# A slice has colons too.
 		($r{label}, $r{value}) = ($arg =~ /\A([^:\[]*(?:\[[^\]]*\])?)(?::(.*))?\z/s)
 			or _usage(diag("%q should be a keyword", $arg));
-	} elsif ($arg =~ /\$\{/) {
-		$r{template} = $arg;
-		return \%r;
 	}
 	my $ref = parse_ref($r{label})
 		or _usage(diag("%q should be a keyword", $r{label}));
-	if ($self->{write} ? $ref->{name} !~ /\A[A-Za-z]+\z/ : $self->_is_variable($ref->{name})) {
-		$self->check_assign($ref, $r{label}) if $self->{write};
+	if (!$ref->{keyword} || defined $ref->{range}) {
+		$self->{write} or _usage(diag("%q should be a keyword; -V %q prints a variable",
+			$arg, "\${$arg}"));
+		$self->check_assign($ref, $r{label});
 	} else {
 		defined $ref->{field} && !RdKw::Rev::Ident->kind($ref->{field})
 			and _usage(diag("unknown field %q", $r{label}));
 		defined $ref->{slice} && !defined $ref->{field}
 			and _usage(diag("%q should name a field before the slice", $r{label}));
 	}
+	# -x prints all keywords with this name, and -i modifies the first.
+	$ref->{range} = ',' unless $self->{write};
 	+{ %r, ref => $ref };
-}
-
-# A variable from -v can have the name of a keyword.
-sub _is_variable
-{
-	my ($self, $name) = @_;
-	exists $self->{vars}->{$name} || $name !~ /\A[A-Za-z]+\z/;
 }
 
 # Variables are read-only here.
@@ -393,26 +404,58 @@ sub variable
 	$self->literal(Encode::encode('UTF-8', $ctx->{file}), 'path');
 }
 
+# The value of a reference in the escaped form.  A NUL separates values that go to
+# separate records.
 sub value
 {
 	my ($self, $ctx, $ref, $label) = @_;
 	my ($name, $field, $slice) = @{$ref}{qw( name field slice )};
-	if (exists $self->{vars}->{$name}) {
-		my $value = from_bytes(Encode::encode('UTF-8', $self->{vars}->{$name}), 1);
-		$value = _field($value, $name, $field, $slice) if defined $field;
-		$value = escape($value, 'words', $self->{ascii});
-		return defined $field ? $value : take($value, 'words', $slice);
-	}
-	if ($self->_is_variable($name)) {
+	my ($vars, $who) = ($self->{vars}, $name);
+	my @value;
+	if (defined $ref->{var} && exists $vars->{ $ref->{var} }) {
+		@value = $vars->{ $ref->{var} };
+	} elsif (!$ref->{keyword}) {
 		my ($value, $kind) = $self->variable($ctx, $name, $field);
 		defined $value or die diag("unknown variable %q", $label) . "\n";
 		return take($value, $kind, $slice);
+	} elsif (exists $vars->{$name}) {
+		@value = $self->_pick($ref, $label, $vars->{$name});
 	}
-	my $found = $self->_find($ctx, $name);
-	my $value = from_bytes($found->{value});
-	$value = _field($value, diag("%q: %s", $ctx->{file}, $name), $field, $slice)
-		if defined $field;
-	escape($value, 'words', $self->{ascii});
+	if (@value) {
+		$_ = from_bytes(Encode::encode('UTF-8', $_), 1) foreach @value;
+	} else {
+		defined $slice && !defined $field
+			and die diag("%q should name a field before the slice", $label) . "\n";
+		@value = map { from_bytes($_->{value}) }
+			$self->_pick($ref, $label, $self->_find($ctx, $name));
+		$who = diag("%q: %s", $ctx->{file}, $name);
+	}
+	s/\0/\\000/g foreach @value;
+	if (defined $field) {
+		$_ = _field($_, $who, $field, $slice) foreach @value;
+	} elsif (defined $slice) {
+		$_ = take($_, 'words', $slice) foreach @value;
+	}
+	my $glue = defined $ref->{range} && $ref->{range} =~ /:/ ? ' ' : "\0";
+	$self->_escape_records(join $glue, @value);
+}
+
+# The values that Id, Id1, or Id0,-1 selects
+sub _pick
+{
+	my ($self, $ref, $label, @item) = @_;
+	my $range = $ref->{range};
+	return $item[0] unless defined $range;
+	my @found = pick($range, @item);
+	@found || $range =~ /[,:]/
+		or die diag("%q should have an index below %d", $label, scalar @item) . "\n";
+	@found;
+}
+
+sub _escape_records
+{
+	my ($self, $s) = @_;
+	join "\0", map { escape($_, 'words', $self->{ascii}) } split /\0/, $s, -1;
 }
 
 sub _field
@@ -426,14 +469,15 @@ sub _field
 sub _find
 {
 	my ($self, $ctx, $name) = @_;
-	my $found = find_keyword($self->_bytes($ctx), $name)
+	my @found = find_keywords($self->_bytes($ctx), $name)
 		or die diag("%q should have the keyword %s", $ctx->{file}, "\$$name\$") . "\n";
-	$found;
+	wantarray ? @found : $found[0];
 }
 
 sub interpolate
 {
 	my ($self, $ctx, $s) = @_;
+	$s =~ s/\0/\\000/g;
 	$s =~ s/\$\{([^{}]*)(\}?)/$self->_expand($ctx, $1, $2)/ge;
 	$s;
 }
@@ -445,8 +489,6 @@ sub _expand
 	return '\\044' if $expr eq '$';
 	my $ref = parse_ref($expr)
 		or die diag("%q should be a keyword or a variable", "\${$expr}") . "\n";
-	defined $ref->{slice} && !$self->_is_variable($ref->{name}) && !defined $ref->{field}
-		and die diag("%q should name a field before the slice", "\${$expr}") . "\n";
 	$self->value($ctx, $ref, $expr);
 }
 
@@ -468,8 +510,7 @@ sub do_read
 		foreach my $r (@{ $self->{refs} }) {
 			my $value;
 			if (defined $r->{template}) {
-				my $s = $self->interpolate($ctx, $r->{template});
-				$value = escape($s, 'words', $self->{ascii});
+				$value = $self->_escape_records($self->interpolate($ctx, $r->{template}));
 			} else {
 				$value = $self->value($ctx, $r->{ref}, $r->{label});
 			}
@@ -489,6 +530,12 @@ sub do_read
 }
 
 sub _format_record
+{
+	my ($self, $r, $label, $value) = @_;
+	map { $self->_format_one($r, $label, $_) } length $value ? split(/\0/, $value, -1) : '';
+}
+
+sub _format_one
 {
 	my ($self, $r, $label, $value) = @_;
 	my $s = $self->{opt}->{e} ? to_bytes($value) : Encode::encode('UTF-8', $value);
@@ -579,7 +626,13 @@ sub _prepare
 	$bytes =~ s/[ \t]+\z//;
 	my $e = $self->{opt}->{e};
 	my $s = from_bytes($bytes, $e);
-	$s = unescape_unicode($self->interpolate($ctx, $s)) unless $e;
+	unless ($e) {
+		$s = $self->interpolate($ctx, $s);
+		my $sep = $self->{sep};
+		$sep = sprintf '\\%03o', ord $sep unless $sep =~ /\A[ \t!-\[\]-~]\z/;
+		$s =~ s/\0/$sep/g;
+		$s = unescape_unicode($s);
+	}
 	escape($s, $kind, $self->{ascii});
 }
 
@@ -603,7 +656,7 @@ sub transform
 		my %found;
 		foreach my $r (@{ $self->{refs} }) {
 			my ($name, $field, $slice) = @{ $r->{ref} }{qw( name field slice )};
-			my $k = $found{$name} ||= $self->_find($ctx, $name);
+			my $k = $found{$name} ||= scalar $self->_find($ctx, $name);
 			my $kind = defined $field && $field eq 'name' ? 'path' : 'words';
 			my $value = $self->_prepare($ctx, $r->{bytes}, $kind);
 			if (defined $field) {

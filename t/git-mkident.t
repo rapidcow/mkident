@@ -35,7 +35,8 @@ sub git
 sub mkident { capture('', $^X, $script, @_); }
 sub value
 {
-	my ($out, $err, $status) = mkident('-x', @_);
+	my ($name, @args) = @_;
+	my ($out, $err, $status) = mkident('-V', "\${$name}", @args);
 	chomp $out;
 	$status eq '0' ? $out : "error: $err";
 }
@@ -198,10 +199,10 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	mkident('-w', '-i', 'Id.user:y', $f);
 	like(header('committer'), qr/ \+0000\z/, '... but +0000 for GMT');
 	is(value('git_ident.a.zone'), '+0000', '... also in git_ident');
-	is((mkident(qw( -Z -x git_ident.a.zone )))[0], "-0000\n", '... except with -Z');
+	is((mkident(qw( -Z -V ${git_ident.a.zone} )))[0], "-0000\n", '... except with -Z');
 	{
 		local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0000';
-		is((mkident(qw( -Zi -x git_ident.c.t )))[0], "1100000000 -0000\n", '... or -Zi');
+		is((mkident(qw( -Zi -V ${git_ident.c.t} )))[0], "1100000000 -0000\n", '... or -Zi');
 	}
 	my $head = git(qw( rev-parse HEAD ));
 	is((mkident('-wZ'))[2], 0, '-wZ');
@@ -316,7 +317,7 @@ is(id($f), 'a v1', '... modify the file');
 	is((mkident('-aq', '-i', 'Id.user:e', $f))[0], '', '-aq prints nothing');
 	is((mkident('-wq', '-i', 'Id.user:e', $f))[0], '', '... and neither does -wq');
 	is((mkident('-wn'))[0], "", '-wn alone');
-	is((mkident(qw( -vgit_HEAD=x -x git_HEAD ), $f))[0], "x\n", '-v shadows git_HEAD');
+	is((mkident(qw( -vgit_HEAD=x -V ${git_HEAD} ), $f))[0], "x\n", '-v shadows git_HEAD');
 	is((mkident('-wq', '-v', 'who=X Y', '-i', 'git_HEAD.a.n:${who}'))[2], 0, '-v and git_HEAD');
 	like(header('author'), qr/\AX Y </, '... needs no file');
 	git(qw( reset -q --hard ));

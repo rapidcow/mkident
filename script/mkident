@@ -1,12 +1,12 @@
 #!perl
-# $Id: mkident v0.00_02 2026-12-30 10:42:33 -0000 claude $
+# $Id: mkident v0.00_03 2026-12-30 14:40:06 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -17,7 +17,7 @@ mkident - access and modify revision identity
 
     mkident [-C codeset]... [-0[octal]] [-eq] [-n] [-Z[i]] [-v var=value]...
             [-E name]... [-o -|-o file] [-x keyword]... [-X keyword]...
-            [--] [-|file]...
+            [-V template]... [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
@@ -30,6 +30,7 @@ mkident - access and modify revision identity
     # Print the identity, or parts of it
     mkident -x Id foo.c
     mkident -x Id.version -x Id.datetime foo.c
+    mkident -V '${_}: ${Id.version}' *.c
 
     # Update the date, and use the file name without its first directory
     mkident -i Id.datetime:2026-12-29T08:35:28Z -i 'Id.name:${_[1:]}' lib/Foo.pm
@@ -44,11 +45,12 @@ mkident - access and modify revision identity
 
 B<mkident> reads and modifies the strings that RCS keywords expand to, which
 have the form C<$Keyword: value $>.  With C<-x> or C<-X>, or without any
-keyword, it prints values (I<access mode>).  With C<-i> or C<-I>, it modifies
+keyword, it prints values (I<access mode>), and so does C<-V>.  With C<-i> or C<-I>, it modifies
 files (I<modify mode>).
 
 A keyword consists of ASCII letters.  If a file has the same keyword more than
-once, the first one is used.  It may be unexpanded (C<$Id$>).  It is an error
+once, C<-x> and C<-X> print all of them, and C<-i> and C<-I> modify the first one.
+It may be unexpanded (C<$Id$>).  It is an error
 if a file does not have the keyword.
 
 Without a I<file>, or if I<file> is C<->, B<mkident> reads the standard input.
@@ -72,8 +74,8 @@ and an existing one must be valid.
 
 The file name, a path with slashes.  The default is C<->.  Its parts are
 separated by slashes: C<.name[-1]> is the base name, C<.name[:-1]> is the
-directory, and C<.name[1:]> is the path without its first part.  C<.name[]> is
-the whole path, normalized: C<./a//b/../c> becomes C<a/c>.  This does not look at
+directory, and C<.name[1:]> is the path without its first part.  C<.name[]> and
+C<.name[:]> are the whole path, normalized: C<./a//b/../c> becomes C<a/c>.  This does not look at
 the file system, so the result can be another file if C<b> is a symbolic link.
 
 =item B<.version>
@@ -123,9 +125,28 @@ and C<[:N]> is the parts before I<N>.  A negative index counts from the end.
 C<-0> is the end itself, so C<[1:-0]> is the same as C<[1:]>.  A slice that
 selects nothing is empty.
 
+With a comma, the slice includes its end: C<[0,1]> is the first two parts, C<[1,-1]> is
+all but the first, and C<[,]> is all of them.  Each part is a record of its own, so what
+separates them is a newline, or the byte of C<-0>.  The start and the end can have a
+plus sign, which has no effect.
+
+=head2 Indices and ranges
+
+In C<${...}>, a keyword can have an index, which counts from zero.  C<Id1> is the second
+C<$Id$> of the file, and C<Id-1> is the last.  C<Id> is the same as C<Id0>.  It is an
+error if there is none.
+
+A range works as a slice does.  C<Id0,1> is the first two, each in a record of its own.
+C<Id,> is all of them, and so is C<Id0,-0>.  C<Id:> is all of them, separated by spaces,
+and in C<Id0:2> the end is excluded.
+
+A field and a slice can follow, and apply to each value.  C<-V '${Id,.name}'> is the same
+as C<-x Id.name>, and C<${Id:.name}> is all names in one record.  Any keyword has these
+fields, C<$Id$> or not.
+
 =head2 Variables
 
-These can be read like keywords, but not modified:
+These can be read in C<${...}>, like keywords, but not with C<-x>, and not modified:
 
 =over
 
@@ -169,26 +190,26 @@ keyword or variable inside, such as C<${Id.date}> or C<${_[-1]}>.  This is also
 done for values from the standard input.  Keywords have the values from before
 any modification.  C<${$}> is a dollar sign, and so is a C<$> without a brace.
 
-In access mode, a I<keyword> that contains C<${> is a template:
-C<-x '${_}: ${Id.version}'>.
+C<-V> prints such a I<value>.
 
 =head1 OPTIONS
 
-Options come before files, and can be combined (C<-ex Id>).
+Options can be combined (C<-ex Id>), and can follow files.  After C<-->, everything is a
+file.
 
 =over
 
 =item B<-C> I<codeset>
 
 Set the code sets, as in L<RdKw::I18N::CodeSets/parse>.  This must come before
-all other options.  No environment variable besides the locale has a say.  See
+all other arguments.  No environment variable besides the locale has a say.  See
 L</CHARACTER ENCODING>.
 
 =item B<-0>[I<octal>]
 
 End each record with this byte, for example C<-072> for a colon.  C<-0> alone is
 NUL.  The default is a newline (C<-012>).  It is an error to print a value that
-contains this byte.
+contains this byte.  Without C<-e>, a control character is no problem, since it is escaped.
 
 This also applies to records from the standard input, where the last one can
 end with the input instead.
@@ -227,7 +248,7 @@ is taken literally: there are no escapes, no interpolation, and white space is k
 It is normalized as usual when it is written to a file.
 
 I<var> replaces a keyword or variable of the same name, wherever a value is read.  It can
-have the fields of a keyword (C<-v "Id=foo.c v1" -x Id.version>).  Its parts are words.
+have the fields of a keyword (C<-v "Id=foo.c v1" -V '${Id.version}'>).  Its parts are words.
 
 =item B<-E> I<name>
 
@@ -248,8 +269,9 @@ same argument.
 
 =item B<-x> I<keyword>
 
-Print the value of I<keyword>.  This can be repeated.  There is one record for
-each I<keyword> and file.
+Print all values of I<keyword>, which can have a field and a slice.  This can be
+repeated.  There is one record for each value.  Use C<-V> for variables, and for
+a certain one of several keywords.
 
 If I<keyword> is empty, print the values of all keywords in order.  This must
 be the only C<-x>, with one input file.  As with L<ident(1)>, only keywords of
@@ -283,9 +305,14 @@ prefix is removed.
 
 Print the usage.
 
-=item B<-V>, B<--version>
+=item B<-V> I<template>
 
-Print the version.
+Print I<template>, with C<${...}> replaced as in L</Interpolation>.  This can be repeated,
+and combined with C<-x> and C<-X>.
+
+=item B<-V>, B<-V> C<"">, B<--version>
+
+Print the version number, as a record.  C<-V> must come before another option or at the end.
 
 =back
 

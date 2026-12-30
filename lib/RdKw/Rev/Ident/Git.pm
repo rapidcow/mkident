@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_02 2026-12-30 10:38:04 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_03 2026-12-30 14:38:11 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 use RdKw::Rev::Ident::App;
@@ -42,14 +42,14 @@ sub usage
 	my ($class, $prog) = @_;
 	my $common = '[-C codeset]... [-0[octal]] [-e] [-q] [-Z[aci]] [-v var=value]... [-E name]...';
 	<<EOF;
-usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [-V template]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog $common [-aw] [-npt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
 }
 
-sub flags { 'ehnqtVawp'; }
+sub flags { 'ehnqtawp'; }
 
 sub zulu_flags { ('aci', 'i'); }
 
