@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-29 20:50:04 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_00';
+our $VERSION = '0.00_01';
 $VERSION = version->parse($VERSION);
 
 use RdKw::Rev::Ident::App;
@@ -32,38 +32,26 @@ use Encode ();
 use Fcntl qw( O_CREAT O_EXCL O_WRONLY );
 use File::Spec;
 use IPC::Open2 qw( open2 );
-use POSIX qw( strftime );
 
-use RdKw::I18N::CodeSets::Functions qw( diag to_fs );
-use RdKw::Rev::Ident qw( from_bytes from_epoch );
+use RdKw::I18N::CodeSets::Functions qw( diag qq_ascii to_fs );
+use RdKw::Rev::Ident qw( from_bytes to_bytes from_epoch local_zone take put );
 use RdKw::Rev::Ident::Output;
 
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[aci]]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
-       $prog $common [-aw] [-npt] [-Z[ac]] [-i|-I keyword[:value]]... [--] [file]...
+       $prog $common [-aw] [-npt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
 }
 
 sub flags { 'ehntVawp'; }
 
-# -Z takes nothing but the letters glued to it.
-sub parse_flag
-{
-	my ($self, $c, $rest) = @_;
-	return 0 unless $c eq 'Z';
-	my $who = length $$rest ? $$rest : 'ac';
-	$$rest = '';
-	$who =~ /\A[ac]+\z/
-		or RdKw::Rev::Ident::App::_usage(diag("-Z %q should be `a', `c', or both", $who));
-	$self->{zulu}->{$_} = 1 foreach split //, $who;
-	1;
-}
+sub zulu_flags { ('aci', 'i'); }
 
 # -w alone can still rewrite the time zones of HEAD.
 sub is_write
@@ -75,7 +63,7 @@ sub is_write
 sub default_files
 {
 	my ($self) = @_;
-	@{ $self->{refs} } || !$self->{write} ? '-' : ();
+	!$self->{write} || (grep { !$_->{ref} || !$_->{ref}->{person} } @{ $self->{refs} }) ? '-' : ();
 }
 
 sub check_opts
@@ -87,7 +75,7 @@ sub check_opts
 		$opt->{$_} && !$self->{write} and $usage->("-$_ should have -i or -I");
 	}
 	$opt->{p} && !$opt->{w} and $usage->('-p should have -w');
-	$self->{zulu} && !$opt->{w} and $usage->('-Z should have -w');
+	$self->{zulu}->{a} || $self->{zulu}->{c} and !$opt->{w} and $usage->('-Za and -Zc should have -w');
 	if ($opt->{a} || $opt->{w}) {
 		defined $opt->{o} and $usage->('-o should be used without -a and -w');
 		grep { $_ eq '-' } @files
@@ -97,7 +85,7 @@ sub check_opts
 	$self->SUPER::check_opts(@files) if @files;
 
 	$self->_find_repository;
-	$self->_plan_head if $opt->{w};
+	$self->_read_head if $opt->{w};
 }
 
 # --- running git
@@ -202,19 +190,58 @@ sub _header
 	\%header;
 }
 
+# The author or committer that a variable reads
 sub _person
 {
-	my ($self, $file, $who) = @_;
-	my $oid = $self->_last_commit($file);
-	# With -w, HEAD is about to change, and its new lines are what the
-	# file should have.
-	my $h = defined $self->{head} && $oid eq $self->{head} ? $self->{new_header}
-		: ($self->{header}->{$oid} ||= _header(_git('', qw( cat-file commit ), $oid)));
-	my $line = $h->{$who};
-	if (defined $h->{encoding} && (my $enc = Encode::find_encoding($h->{encoding}))) {
-		$line = Encode::encode('UTF-8', $enc->decode($line));
-	}
-	_parse_person($line);
+	my ($self, $ctx, $name, $who) = @_;
+	return _parse_person($self->_ident($who)) if $name eq 'git_ident';
+	my $oid = $self->_commit($ctx);
+	my $h = $self->{header}->{$oid} ||= _header(_git('', qw( cat-file commit ), $oid));
+	_parse_person(_decode_line($h, $h->{$who}));
+}
+
+# In the value of git_HEAD, this is the commit that -w modifies.
+sub _commit
+{
+	my ($self, $ctx) = @_;
+	$ctx->{head} ? $self->{head} : $self->_last_commit($ctx->{file});
+}
+
+# Convert the encoding of a commit to UTF-8, and back.
+sub _decode_line
+{
+	my ($h, $line) = @_;
+	my $enc = defined $h->{encoding} ? Encode::find_encoding($h->{encoding}) : undef;
+	defined $enc ? Encode::encode('UTF-8', $enc->decode($line)) : $line;
+}
+
+sub _encode_line
+{
+	my ($h, $line) = @_;
+	my $enc = defined $h->{encoding} ? Encode::find_encoding($h->{encoding}) : undef;
+	defined $enc or return $line;
+	my $chars = Encode::decode('UTF-8', $line);
+	my $bytes = eval { $enc->encode(my $copy = $chars, Encode::FB_CROAK()); };
+	defined $bytes
+		or die diag("%q should be in the encoding of the commit, %s", $chars, $h->{encoding}) . "\n";
+	$bytes;
+}
+
+# What git would write in a commit now, where -0000 is UTC and +0000 is a place
+# that agrees with it.  Git itself always writes +0000.
+sub _ident
+{
+	my ($self, $who) = @_;
+	$self->{ident}->{$who} ||= do {
+		my $line = _git_line('var', "GIT_\U$who\E_IDENT");
+		my $given = $ENV{"GIT_\U$who\E_DATE"};
+		if ($line =~ / ([0-9]+) \+0000\z/) {
+			my $utc = $self->zone(defined $given && length $given
+				? ($given =~ /(-0000)\s*\z/) ? $1 : '+0000' : local_zone($1)) eq '-0000';
+			$line =~ s/ \+0000\z/ -0000/ if $utc;
+		}
+		$line;
+	};
 }
 
 sub _parse_person
@@ -222,7 +249,9 @@ sub _parse_person
 	my ($line) = @_;
 	$line =~ /\A(.*?) ?<([^>]*)> (-?[0-9]+) ([-+][0-9]{4})\z/s
 		or die diag("%q should be a name, an address, and a time", from_bytes($line)) . "\n";
-	+{ line => $line, name => $1, mail => $2, epoch => $3, zone => $4 };
+	my %p = (line => $line, name => $1, mail => $2, epoch => $3, zone => $4);
+	($p{user}) = ($p{mail} =~ /\A([^\@]*)/);
+	\%p;
 }
 
 # The name and address according to .mailmap
@@ -231,51 +260,134 @@ sub _map_person
 	my ($p) = @_;
 	my $s = _git_line('check-mailmap', length $p->{name}
 		? "$p->{name} <$p->{mail}>" : "<$p->{mail}>");
-	($s =~ /\A(.*?) ?<([^>]*)>\z/s) ? { %$p, name => $1, mail => $2 } : $p;
+	($s =~ /\A(.*?) ?<([^>]*)>\z/s) ? { %$p, name => $1, mail => $2, user => (split /\@/, $2)[0] } : $p;
 }
 
 my %LONG = (
-	date => 'date', time => 'time', datetime => 'i', unixtime => 't',
-	name => 'n', Name => 'N', mail => 'e', Mail => 'E', user => 'l', User => 'L',
+	t => 'unixtime', i => 'datetime',
+	n => 'name', N => 'Name', e => 'mail', E => 'Mail', l => 'user', L => 'User',
+	a => 'author', c => 'committer',
 );
+
+# Split `a.t' into `author' and `unixtime'.
+sub _split_field
+{
+	my ($field) = @_;
+	my ($who, $f, @more) = map { exists $LONG{$_} ? $LONG{$_} : $_ } split /\./, $field;
+	return if @more || $who !~ /\A(?:author|committer)\z/;
+	($who, $f);
+}
 
 sub variable
 {
 	my ($self, $ctx, $name, $field) = @_;
-	my $file = $ctx->{file};
-	if ($name eq 'git_name') {
+	if ($name !~ /\Agit_(?:HEAD|ident)\z/) {
+		$self->_need_file($ctx);
+		$name eq 'git_name' or return $self->SUPER::variable($ctx, $name, $field);
 		return if defined $field;
-		return $self->literal($self->_full_name($file), 'path');
+		return $self->literal($self->_full_name($ctx->{file}), 'path');
 	}
-	$name eq 'git_HEAD' or return $self->SUPER::variable($ctx, $name, $field);
-	return ($self->_last_commit($file), 'chars') unless defined $field;
+	unless (defined $field) {
+		return $name eq 'git_HEAD' ? ($self->_commit($ctx), 'chars') : ();
+	}
 
-	my ($who, $f) = ($field =~ /\A([ac])(?:\.([A-Za-z]+))?\z/) or return;
-	$f = $LONG{$f} if defined $f && exists $LONG{$f};
-	!defined $f || $f =~ /\A(?:[tinelNEL]|date|time)\z/ or return;
-	my $p = $self->_person($file, $who eq 'a' ? 'author' : 'committer');
+	my ($who, $f) = _split_field($field) or return;
+	!defined $f || $f =~ /\A(?:[Nn]ame|[Mm]ail|[Uu]ser|date|time|datetime|unixtime|zone)\z/
+		or return;
+	my $p = $self->_person($ctx, $name, $who);
 	defined $f or return $self->literal($p->{line}, 'words');
-	return ("$p->{epoch} $p->{zone}", 'words') if $f eq 't';
-	if ($f =~ /\A(?:i|date|time)\z/) {
-		my ($date, $time) = from_epoch($p->{epoch}, $p->{zone});
-		return $f eq 'date' ? ($date, 'atom') : $f eq 'time' ? ($time, 'atom')
-			: ("$date $time $p->{zone}", 'words');
+	$p = _map_person($p) if $f =~ /\A[A-Z]/;
+	$f = lc $f;
+	$f =~ /\A(?:name|mail|user)\z/
+		or return RdKw::Rev::Ident::App::time_value($p->{epoch}, $p->{zone}, $f);
+	$self->literal($p->{$f}, 'words');
+}
+
+# A value for git_HEAD has no file, unless one is given.
+sub _need_file
+{
+	my ($self, $ctx) = @_;
+	defined $ctx->{file}
+		or die "a value that depends on a file should have a file argument\n";
+}
+
+sub _bytes
+{
+	my ($self, $ctx) = @_;
+	$self->_need_file($ctx);
+	$self->SUPER::_bytes($ctx);
+}
+
+# --- assignments to git_HEAD
+
+sub check_assign
+{
+	my ($self, $ref, $label) = @_;
+	$ref->{name} eq 'git_HEAD' && defined $ref->{field}
+		or return $self->SUPER::check_assign($ref, $label);
+	my ($who, $f) = _split_field($ref->{field});
+	defined $who && (!defined $f || $f =~ /\A(?:name|mail|user|date|time|datetime|unixtime|zone)\z/)
+		or RdKw::Rev::Ident::App::_usage(diag("%q should be a variable that can be modified", $label));
+	$self->{opt}->{w}
+		or RdKw::Rev::Ident::App::_usage(diag("%q should have -w", $label));
+	$ref->{person} = [ $who, $f ];
+}
+
+# Return the author or committer line with a field replaced.
+sub _assign_person
+{
+	my ($line, $f, $slice, $value) = @_;
+	my $p;
+	if (!defined $f) {
+		$value = put(from_bytes($line, 1), 'words', $slice, $value) if defined $slice;
+		$p = _parse_person(to_bytes($value));
+	} else {
+		$p = _parse_person($line);
+		if ($f =~ /\A(?:name|mail|user)\z/) {
+			my $new = defined $slice
+				? put(from_bytes($p->{$f}, 1), 'words', $slice, $value) : $value;
+			$new = to_bytes($new);
+			$f eq 'user' ? $p->{mail} =~ s/\A[^\@]*/$new/ : ($p->{$f} = $new);
+		} else {
+			# The fields of a time work as they do in $Id$.
+			my $id = RdKw::Rev::Ident->parse('-');
+			$id->assign('unixtime', undef, "$p->{epoch} $p->{zone}");
+			$id->assign($f, $slice, $value);
+			$p->{epoch} = $id->get('unixtime', 0);
+			$p->{zone} = $id->get('zone');
+		}
 	}
-	$p = _map_person($p) if $f =~ /[NEL]/;
-	return $self->literal($p->{name}, 'words') if lc $f eq 'n';
-	my $mail = $p->{mail};
-	$mail =~ s/\@.*//s if lc $f eq 'l';
-	$self->literal($mail, 'words');
+	foreach (qw( name mail )) {
+		$p->{$_} =~ /[<>\n\0]/
+			and die diag("%q should not contain angle brackets, newlines, or NUL",
+				from_bytes($p->{$_})) . "\n";
+	}
+	$p->{epoch} =~ /\A[0-9]+\z/
+		or die diag("Unix time %q should be a whole number, and not negative", $p->{epoch}) . "\n";
+	"$p->{name} <$p->{mail}> $p->{epoch} $p->{zone}";
+}
+
+# The value to assign to git_HEAD.  There is one HEAD, so all files have to agree.
+sub _head_value
+{
+	my ($self, $r, @files) = @_;
+	my $value;
+	foreach my $file (@files ? @files : undef) {
+		my $ctx = $self->context($file);
+		$ctx->{head} = 1;
+		my $s = $self->_prepare($ctx, $r->{bytes}, 'words');
+		$value = $s unless defined $value;
+		$s eq $value
+			or die diag("the value of %q should be the same for all files", $r->{label}) . "\n";
+	}
+	$value;
 }
 
 # --- writing
 
-# Fix the new author and committer of HEAD now, so that the files can have the
-# same time as the commit.
-sub _plan_head
+sub _read_head
 {
 	my ($self) = @_;
-	my ($zulu, $keep) = ($self->{zulu} || {}, $self->{opt}->{p});
 	my ($head, $status) = _try_git('', qw( rev-parse --verify -q HEAD^{commit} ));
 	$status == 0 or die diag("HEAD should be a commit") . "\n";
 	chomp $head;
@@ -284,42 +396,43 @@ sub _plan_head
 		$status == 0
 			and die diag("%s should be concluded before -w", $busy) . "\n";
 	}
-
 	my $raw = _git('', qw( cat-file commit ), $head);
-	my $old = _header($raw);
-	my %new = %$old;
-	$new{author} =~ s/ \+0000\z/ -0000/ if $zulu->{a};
-	if ($keep) {
-		$new{committer} =~ s/ \+0000\z/ -0000/ if $zulu->{c};
-	} else {
-		$new{author} =~ s/ [-+][0-9]{4}\z/ -0000/ if $zulu->{a};
-		$new{committer} = _committer($zulu->{c});
-		# The new committer line replaces the old one in its encoding.
-		if (defined $old->{encoding} && (my $enc = Encode::find_encoding($old->{encoding}))) {
-			$new{committer} = $enc->encode(Encode::decode('UTF-8', $new{committer}));
-		}
-	}
-	# A new committer time alone is no reason to rewrite HEAD.
-	$self->{rezone} = $new{author} ne $old->{author}
-		|| ($zulu->{c} && $old->{committer} !~ / -0000\z/
-			&& $new{committer} ne $old->{committer});
-	@{$self}{qw( head head_raw header_old new_header )} = ($head, $raw, $old, \%new);
+	@{$self}{qw( head head_raw header_old )} = ($head, $raw, _header($raw));
 }
 
-# The committer now, where -0000 is UTC and +0000 is a place that agrees with it.
-# Git itself always writes +0000.
-sub _committer
+# Decide on the new author and committer of HEAD.  Variables still read the old
+# ones.  -Z comes last, since it is about what is written.
+sub _plan_head
 {
-	my ($zulu) = @_;
-	my $line = _git_line(qw( var GIT_COMMITTER_IDENT ));
-	my $given = $ENV{GIT_COMMITTER_DATE};
-	my $utc = $zulu;
-	if (!$utc && $line =~ / ([0-9]+) \+0000\z/) {
-		$utc = defined $given && length $given ? ($given =~ /-0000\s*\z/)
-			: (strftime('%Z', localtime $1) =~ /\A(?:UTC|UCT)\z/);
+	my ($self, $refs, @files) = @_;
+	my ($zulu, $keep) = ($self->{zulu} || {}, $self->{opt}->{p});
+	my $old = $self->{header_old};
+	my %new = %$old;
+	# An assignment to a part of the committer keeps the other parts.
+	$new{committer} = _encode_line($old, $self->_ident('committer'))
+		unless $keep || grep { $_->{ref}->{person}->[0] eq 'committer' } @$refs;
+	my %assigned;
+	foreach my $r (@$refs) {
+		my ($who, $f) = @{ $r->{ref}->{person} };
+		my $value = $self->_head_value($r, @files);
+		my $line = eval {
+			_assign_person(_decode_line($old, $new{$who}), $f, $r->{ref}->{slice}, $value);
+		} or die diag("%s: %s", $r->{label}, $@);
+		$new{$who} = _encode_line($old, $line);
+		$assigned{$who} = 1;
 	}
-	$line =~ s/ [-+][0-9]{4}\z/ -0000/ if $utc;
-	$line;
+	# -p comes after all assignments.
+	%new = %$old if $keep;
+	foreach my $who (qw( author committer )) {
+		$zulu->{ substr $who, 0, 1 } or next;
+		$new{$who} =~ s/ \+0000\z/ -0000/;
+	}
+	# A new committer that nobody asked for is no reason to rewrite HEAD.
+	$self->{edit_head} = $new{author} ne $old->{author}
+		|| (($assigned{committer} || ($zulu->{c} && $old->{committer} =~ / \+0000\z/))
+			&& $new{committer} ne $old->{committer});
+	$self->{chose_committer} = $keep || $assigned{committer};
+	$self->{new_header} = \%new;
 }
 
 # The mode and blob of a file in the index, or in HEAD
@@ -351,6 +464,11 @@ sub do_write
 	# Each place has contents of its own, which may differ.  Compute
 	# everything before writing anything.
 	$self->read_records if @{ $self->{refs} };
+	my @head_refs = grep { $_->{ref}->{person} } @{ $self->{refs} };
+	$self->{refs} = [ grep { !$_->{ref} || !$_->{ref}->{person} } @{ $self->{refs} } ];
+	$self->_plan_head(\@head_refs, @files) if $opt->{w};
+	# The files were only there for the values of git_HEAD.
+	@files = () unless @{ $self->{refs} };
 	my @place = ('index', $opt->{w} ? 'HEAD' : ());
 	my (@todo, %entry);
 	my %seen;
@@ -376,12 +494,15 @@ sub do_write
 		my @say = map { diag('%#q', $_->[0]) } @todo;
 		push @say, map { diag(':%#q', from_bytes($_->[2])) } @{ $entry{index} || [] };
 		push @say, map { diag('HEAD:%#q', from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
-		push @say, 'HEAD' if $entry{HEAD} || $self->{rezone};
+		if ($entry{HEAD} || $self->{edit_head}) {
+			push @say, 'HEAD';
+			$self->_note_head;
+		}
 		$self->print_dry_run(@say);
 		return;
 	}
 
-	my $commit = $entry{HEAD} || $self->{rezone} ? $self->_new_head($entry{HEAD} || []) : undef;
+	my $commit = $entry{HEAD} || $self->{edit_head} ? $self->_new_head($entry{HEAD} || []) : undef;
 	my @out = map {
 		my ($file, $new) = @$_;
 		$self->stage($file, $new, attrs => $file, $opt->{t} ? (mtime => $file) : ());
@@ -389,7 +510,8 @@ sub do_write
 	my $lock = $entry{index} ? $self->_lock_index($entry{index}) : undef;
 
 	# From here on, there are only renames.
-	_git('', qw( update-ref -m ), 'mkident: rewrite', 'HEAD', $commit, $self->{head})
+	_git('', qw( update-ref -m ), $self->_reflog_message(map { $_->[2] } @{ $entry{HEAD} || [] }),
+		'HEAD', $commit, $self->{head})
 		if defined $commit;
 	$_->commit foreach @out;
 	if (defined $lock) {
@@ -403,6 +525,77 @@ sub do_write
 			or die diag("cannot replace the index: %m") . "\n";
 		RdKw::Rev::Ident::Output::forget($lock);
 	}
+	$self->_report($commit) if defined $commit;
+}
+
+sub _reflog_message
+{
+	my ($self, @name) = @_;
+	if (@name) {
+		my @q = map { qq_ascii(from_bytes($_)) } @name > 3 ? @name[0 .. 2] : @name;
+		return sprintf 'mkident: stamp %d file%s: %s', scalar @name, @name == 1 ? '' : 's',
+			@q == 2 ? "$q[0] and $q[1]" : join ', ', @q, @name > 3 ? 'etc.' : ();
+	}
+	my %changed;
+	foreach my $who (qw( author committer )) {
+		my @part = _changed_parts(map { $_->{$who} } @{$self}{qw( header_old new_header )});
+		# As with git commit --amend, a new committer goes without saying.
+		@part = grep { $_ eq 'time zone' } @part
+			if $who eq 'committer' && !$self->{chose_committer};
+		$changed{$who} = \@part if @part;
+	}
+	my @who = sort keys %changed;
+	my @what = map { _and(@{ $changed{$_} }) } @who;
+	if (@who == 2 && $what[0] eq $what[1]) {
+		return 'mkident: change author and committer ' . _and(map { "${_}s" } @{ $changed{author} });
+	}
+	'mkident: change ' . _and(map { "$who[$_] $what[$_]" } 0 .. $#who);
+}
+
+sub _and
+{
+	my (@item) = @_;
+	@item < 3 ? join(' and ', @item) : join(', ', @item[0 .. $#item - 1]) . ", and $item[-1]";
+}
+
+my @PART = ([ name => 'name' ], [ mail => 'email' ], [ epoch => 'time' ], [ zone => 'time zone' ]);
+
+sub _changed_parts
+{
+	my ($old, $new) = @_;
+	return if $old eq $new;
+	# Old commits can have broken lines.
+	my $p = eval { [ map { _parse_person($_) } $old, $new ]; } or return 'line';
+	map { $_->[1] } grep { $p->[0]->{ $_->[0] } ne $p->[1]->{ $_->[0] } } @PART;
+}
+
+# What -n prints about the author and committer
+sub _note_head
+{
+	my ($self) = @_;
+	my $h = $self->{header_old};
+	foreach my $who (qw( author committer )) {
+		my ($old, $new) = map { from_bytes(_decode_line($h, $_->{$who})) } $h, $self->{new_header};
+		push @{ $self->{changes} }, diag('HEAD: %s: %#Q -> %#Q', $who, $old, $new) if $old ne $new;
+	}
+}
+
+# Describe the new HEAD in the way that git commit does.
+sub _report
+{
+	my ($self, $commit) = @_;
+	my ($ref, $status) = _try_git('', qw( symbolic-ref -q HEAD ));
+	chomp $ref;
+	$ref = 'detached HEAD' if $status != 0;
+	$ref =~ s/\Arefs\/heads\///;
+	my ($head) = split /\n\n/, $self->{head_raw}, 2;
+	$ref .= ' (root-commit)' if $head !~ /^parent /m;
+	my ($oid, $subject) = split / /, _git_line(qw( log -1 --no-show-signature --no-color
+		--encoding=UTF-8 ), '--format=%h %s', $commit, '--'), 2;
+	my $s = "[$ref $oid] $subject\n" . _git('', qw( diff-tree --stat --no-color
+		--no-ext-diff --no-textconv ), $self->{head}, $commit);
+	RdKw::Rev::Ident::App::_print(Encode::encode($self->{ascii} ? 'ascii' : 'UTF-8',
+		Encode::decode('UTF-8', $s, Encode::FB_PERLQQ()), Encode::FB_PERLQQ()));
 }
 
 # Put new contents in the index that GIT_INDEX_FILE names.

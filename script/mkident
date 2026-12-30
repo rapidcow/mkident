@@ -1,12 +1,12 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-29 20:50:04 -0000 claude $
+# $Id: mkident v0.00_01 2026-12-30 00:58:49 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_00';
+our $VERSION = '0.00_01';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -15,12 +15,12 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file]
+    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file]
             [-x keyword]... [-X keyword]... [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-o -|-o file] [-nt]
+    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file] [-nt]
             [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
     mkident [options] -i [""] [--] file
     mkident [options] -I [""] [--] file
@@ -64,7 +64,9 @@ and an existing one must be valid.
 
 The file name, a path with slashes.  The default is C<->.  Its parts are
 separated by slashes: C<.name[-1]> is the base name, C<.name[:-1]> is the
-directory, and C<.name[1:]> is the path without its first part.
+directory, and C<.name[1:]> is the path without its first part.  C<.name[]> is
+the whole path, normalized: C<./a//b/../c> becomes C<a/c>.  This does not look at
+the file system, so the result can be another file if C<b> is a symbolic link.
 
 =item B<.version>
 
@@ -122,7 +124,27 @@ These can be read like keywords, but not modified:
 =item B<_>
 
 The name of the current file, as it was given.  It is C<-> for the standard
-input.  Its parts are those of C<.name>.
+input.  Its parts are those of C<.name>, so C<_[]> is the normalized name.
+
+=item B<_.atime>
+
+=item B<_.mtime>
+
+=item B<_.ctime>
+
+The access, modification, and status change times of the current file.  The parts are
+the Unix time in whole seconds and the local time zone at that time, as in
+C<.unixtime>.  The zone is C<-0000> if it is called C<UTC> or C<UCT>.
+See also C<-Zi>.
+
+These have the fields C<.date>, C<.time>, C<.zone>, C<.datetime>, and C<.unixtime>.
+C<_.mtime> is the same as C<_.mtime.unixtime>.
+
+=item B<_.size>
+
+The size of the current file in bytes.
+
+The status is from before B<mkident> reads or modifies the file.
 
 =back
 
@@ -192,6 +214,13 @@ Values are read and checked as usual, but whether the files are writable is not.
 
 In modify mode, copy the access and modification times of the input file to the
 output file, to the microsecond if possible.
+
+=item B<-Z>[B<i>]
+
+If the local time zone has offset 0, treat it as UTC, written as C<-0000>.  Without this
+option, it is C<+0000> unless it is called C<UTC> or C<UCT>.  Other zones are kept.  This
+affects the times of the current file (C<_.mtime>).  Another option cannot follow in the
+same argument.
 
 =item B<-x> I<keyword>
 
@@ -347,6 +376,10 @@ before the first rename, no file is modified.
 Set the name and time of a new file, which contains C<$Id$>:
 
     mkident -i 'Id.name:${_}' -i "Id.unixtime:$(date +%s)" -i Id.user:claude foo.c
+
+Use the modification time of each file, and keep it:
+
+    mkident -ti 'Id.unixtime:${_.mtime}' a.c b.c
 
 Use the same time in several files:
 

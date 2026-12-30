@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_00 2026-12-29 20:12:16 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_00';
+our $VERSION = '0.00_01';
 $VERSION = version->parse($VERSION);
 
 use Exporter ();
@@ -79,13 +79,23 @@ Return undef if it is malformed.
 =item B<take>( I<value>, I<kind>, I<slice> )
 
 The part of a value that I<slice> (C<1:-1>) selects.  The I<kind> is
-C<path>, C<words>, or C<chars>.
+C<path>, C<words>, or C<chars>.  The empty slice normalizes a path: it removes
+empty parts and C<.>, and each C<..> with the part before it.
+
+=item B<put>( I<value>, I<kind>, I<slice>, I<new> )
+
+The value with that part replaced.
 
 =item B<epoch>( I<date>, I<time>, I<zone> )
 
 =item B<from_epoch>( I<epoch>, I<zone> )
 
 Convert to a Unix time, and back to a date and a time.
+
+=item B<local_zone>( I<epoch> )
+
+The local time zone at that time.  This is C<-0000> if the zone is called
+C<UTC> or C<UCT>, and C<+0000> for any other zone that agrees with UTC.
 
 =back
 
@@ -125,7 +135,7 @@ use RdKw::I18N::CodeSets::Functions qw( diag );
 our @EXPORT_OK = qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take epoch from_epoch);
+	parse_ref take put epoch from_epoch local_zone);
 
 my $OCTAL = qr/\\([0-3][0-7][0-7])/;
 
@@ -271,6 +281,26 @@ sub _split
 		: split(/[ \t]+/, _strip($s));
 }
 
+# This does not look at the file system, so `link/..' becomes `.'.  POSIX gives
+# a meaning to exactly two leading slashes.
+sub _normpath
+{
+	my ($s) = @_;
+	return '' if $s eq '';
+	my ($root) = ($s =~ m{\A(//(?!/)|/?)});
+	my @part;
+	foreach my $p (split /\/+/, $s) {
+		next if $p eq '' || $p eq '.';
+		if ($p ne '..' || (@part ? $part[-1] eq '..' : !length $root)) {
+			push @part, $p;
+		} else {
+			pop @part;
+		}
+	}
+	my $path = $root . join '/', @part;
+	length $path ? $path : '.';
+}
+
 my %GLUE = ( path => '/', chars => '', words => ' ' );
 
 sub take
@@ -278,9 +308,27 @@ sub take
 	my ($s, $kind, $slice) = @_;
 	return $s unless defined $slice;
 	exists $GLUE{$kind} or die diag("[%s] should follow a field with parts", $slice) . "\n";
+	return _normpath($s) if $kind eq 'path' && $slice eq '';
 	my @part = _split($s, $kind);
 	my ($from, $n) = _range($slice, scalar @part);
 	$n ? join($GLUE{$kind}, @part[$from .. $from + $n - 1]) : '';
+}
+
+sub put
+{
+	my ($s, $kind, $slice, $new) = @_;
+	$new = _normpath($new) if $kind eq 'path' && $slice eq '';
+	my @part = _split($s, $kind);
+	my ($from, $n, undef, $one) = _range($slice, scalar @part);
+	# The first and the last word of an empty text are the word to add.
+	$from = 0 if $one && !@part && $from == -1;
+	$from >= 0 && $from <= @part
+		or die diag("index %q should be in range", "[$slice]") . "\n";
+	my @new = _split($new, $kind);
+	$one && @new > 1
+		and die diag("%q should be a single part for index %q", $new, "[$slice]") . "\n";
+	splice @part, $from, $n, @new;
+	join $GLUE{$kind}, @part;
 }
 
 # Days since 1970-01-01 in the proleptic Gregorian calendar, and back.  Years
@@ -351,6 +399,18 @@ sub from_epoch
 	(sprintf('%04d-%02d-%02d', $y, $mo, $d),
 		sprintf('%02d:%02d:%02d', int($s / 3600), int($s / 60) % 60, $s % 60)
 		. (defined $frac ? ".$frac" : ''));
+}
+
+# Not every strftime has %z.
+sub local_zone
+{
+	my ($epoch) = @_;
+	my @t = localtime $epoch;
+	return '-0000' if POSIX::strftime('%Z', @t) =~ /\A(?:UTC|UCT)\z/;
+	my $offset = _days($t[5] + 1900, $t[4] + 1, $t[3]) * 86400
+		+ $t[2] * 3600 + $t[1] * 60 + $t[0] - $epoch;
+	my $min = int(abs($offset) / 60);
+	sprintf '%s%02d%02d', $offset < 0 ? '-' : '+', int($min / 60), $min % 60;
 }
 
 # Each checks a field and returns what to store.
@@ -457,17 +517,7 @@ sub assign
 	if ($field eq 'datetime' || $field eq 'unixtime') {
 		$self->_assign_time($field, defined $slice ? $slice : '', $value);
 	} elsif (defined $slice) {
-		my @part = _split($self->{$field}, $kind);
-		my ($from, $n, undef, $one) = _range($slice, scalar @part);
-		# The first and the last word of an empty text are the word to add.
-		$from = 0 if $one && !@part && $from == -1;
-		$from >= 0 && $from <= @part
-			or die diag("index %q should be in range", "[$slice]") . "\n";
-		my @new = _split($value, $kind);
-		$one && @new > 1
-			and die diag("%q should be a single part for index %q", $value, "[$slice]") . "\n";
-		splice @part, $from, $n, @new;
-		$self->{$field} = join $GLUE{$kind}, @part;
+		$self->{$field} = put($self->{$field}, $kind, $slice, $value);
 	} elsif (length $value && $CHECK{$field}) {
 		$self->{$field} = $CHECK{$field}->($value);
 	} else {

@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 87;
+use Test::More tests => 117;
 
 use Encode qw( encode );
 use FindBin;
@@ -42,6 +42,32 @@ is_run([ '-x', '', 'a.c' ], '', "$ID\n5\n", '-x ""');
 is_run([ qw( -X -- a.c ) ], '', "Id: $ID\nRev: 5\n", '-X without a keyword');
 is_run([ qw( -0x Id.name[-1] -XRev a.c ) ], '', "a.c\0Rev: 5\0", '-0');
 is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-:', 'files, in order');
+{
+	spew('st', '$Id: a/./b $ ');
+	utime 1000, 2000, 'st';
+	is_run([ '-x', 'Id.name', '-x', '${_.size} ${_.atime} ${_.mtime}', 'st' ], '', "a/./b\n13 1000 -0000 2000 -0000\n", 'the status of a file');
+	is_run([ qw( -x _.ctime st ) ], '', (stat 'st')[10] . " -0000\n", '_.ctime');
+	{
+		local $ENV{TZ} = 'XST-5:30XDT,M3.2.0,M11.1.0';
+		utime 1000, 1720000000, 'st';
+		is_run([ qw( -x _.atime -x _.mtime[1] st ) ], '', "1000 +0530\n+0630\n", 'local time zones');
+		is_run([ qw( -x _.mtime.date -x _.mtime.time -x _.mtime.zone -x _.mtime.datetime[1:] -x _.mtime.unixtime[0] st ) ], '',
+			"2024-07-03\n16:16:40\n+0630\n16:16:40 +0630\n1720000000\n", 'fields of a time');
+		is_run([ qw( -Zi -x _.mtime.zone st ) ], '', "+0630\n", '-Zi keeps other zones');
+		$ENV{TZ} = 'XST3:30';
+		is_run([ qw( -x _.atime st ) ], '', "1000 -0330\n", '... to the west');
+		$ENV{TZ} = 'GMT0';
+		is_run([ qw( -x _.atime st ) ], '', "1000 +0000\n", '... and GMT is not UTC');
+		is_run([ $_, qw( -x _.atime st ) ], '', "1000 -0000\n", "... except with $_") foreach qw( -Z -Zii );
+		utime 1000, 2000, 'st';
+	}
+	is_run([ qw( -x _[] -x Id.name[] .///./st ) ], '', "st\na/b\n", 'normalized paths');
+	is_run([ '-tiId.unixtime:${_.mtime}', 'st' ], '', '', 'the date from _.mtime');
+	is(join(' ', slurp('st'), (stat 'st')[9]), '$Id: a/./b 1970-01-01 00:33:20 -0000 $  2000', '... is what the file keeps');
+	fails([ "-x$_", 'st' ], '', qr/unknown variable/, 1, $_) foreach qw( _.size.date _.mtime.year );
+	is((mkident('', '-Za', 'st'))[2], 2, '-Za without git');
+	fails([ qw( -x _.mode st ) ], '', qr/unknown variable/, 1, 'another part of the status');
+}
 is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', "a.c=v1\n", 'a template');
 fails([ qw( -072 -x Id.time a.c ) ], '', qr/should not contain the separator \\072/, 1, 'a value with the separator');
 fails([ qw( -x Nope a.c ) ], '', qr/`a\.c' should have the keyword \$Nope\$/, 1, 'a missing keyword');
@@ -64,7 +90,7 @@ is(slurp('a.c'), $want, '... and nothing else changes');
 	is(slurp('b.c'), '$Id: x v1 $', '-o - leaves the file alone');
 }
 fails([ '-i', 'Id.text:${Id', 'b.c' ], '', qr/should end with a brace/, 1, 'an open brace');
-fails([ '-i', '_:x', 'b.c' ], '', qr/variables are read-only/, 2, 'a variable is read-only');
+fails([ '-i', '_:x', 'b.c' ], '', qr/variable is read-only/, 2, 'a variable is read-only');
 is_run([ qw( -i Id.version -i Id.user ) ], "v3\nme\n\$Id: x \$\n",
 	"\$Id: x v3 1970-01-01 00:00:00 -0000 me \$\n", 'the file follows the records');
 is_run([ qw( -I Id.version b.c ) ], "Id.version: v4\n", '', '-I');
