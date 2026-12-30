@@ -1,1 +1,18 @@
 Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
+
+--prompt
+sorry uh.... i forgot
+
+but:
+
+* mkident: should have a -q. the dry-run like output should be default. (it can also say "wrote" instead of "would write"...)
+* for symlinks you can say "write b -> <target>"
+* add -v VAR=NAME for assigning variables. VAR interprets no escapes. VAR accepts \w+ for variable names, and no dots. var is allowed to not contain `_`; it would shadow stuff as expected. -E {name} sets ENV_{name}. whitespace is preserved. (although stripping/whitespace normalization happens on write, as usual.) `-v VAR` without `=` is an error.
+* the special input file /dev/null opens no file. so `mkident -x Id.unixtime -v "Id=- 2020-02-02 02:02:02 -0000" /dev/null can parse the date and output it normally.
+* -n without -i isn't an error; but without -q it does print "Nothing to modify."
+* capitalize "Would write" and "Wrote"? :x
+
+fetch first, specifically the master branch. there was a patch for macOS, but linux should be unaffected...
+
+--
+ENV should be lowercase. (ENV_ is me getting too excited oops 🥴, env_ is fine)
