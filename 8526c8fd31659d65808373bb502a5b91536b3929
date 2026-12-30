@@ -1,1 +1,15 @@
 Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
+
+--prompt-ish?
+
+oh yes! i forgot about -Z ^^ yeah -Z should still work.
+
+where does git_ident.*.zone get its time zone, again? it is -Za and -Zc right? i would like to change that; they should use -Zi, not -Zs (i think -Zs doesn't look very nice...)
+
+also slightly redundant flags should be OK. so when i say `-i -Zaac` it should mean `-i "" -Z ac` XD
+
+-Z is still a very destructive option though, unlike -p. it takes precedence over -p when a and c are active (so much so that i think maybe -Za and -Zc should be opt-in. so
+
+* TZ has offset 0 + -Zi => -0000 in git_ident.a.zone
+* git HEAD author has offset 0 + -Za => -0000 on amend.
+* git HEAD committer has offset 0 + -Zc => -0000 on amend.
