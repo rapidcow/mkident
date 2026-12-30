@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 123;
+	plan tests => 132;
 }
 
 $ENV{HOME} = $dir;
@@ -182,13 +182,13 @@ is(git(qw( rev-parse HEAD@{1} )), $second, '... and the old commit is in the ref
 # --- time zones, for a file that HEAD modifies
 {
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
-	ok_run('-wpZ', '-wpZ', '-i', 'Id.datetime:${git_HEAD.a.datetime}', $f);
+	ok_run('-wpZac', '-wpZac', '-i', 'Id.datetime:${git_HEAD.a.datetime}', $f);
 	like(header('author'), qr/ 1000001000 -0000\z/, '... turns +0000 into -0000');
 	like(header('committer'), qr/ 1100000000 \+0200\z/, '... and keeps other zones');
 	is(id($f), 'sub\040dir/g 2001-09-09 02:03:20 +0000', '... but git_HEAD is what HEAD had');
 	is(value('git_HEAD.a.zone', $f), '-0000', '... until it is written');
 	ok_run('-wZc', '-wZc', '-i', 'Id.datetime:${git_HEAD.c.datetime}', $f);
-	like(header('committer'), qr/ 1100000000 -0000\z/, '... uses UTC');
+	like(header('committer'), qr/ 1100000000 \+0200\z/, '... also without -p');
 	is(blob_id("HEAD:$f"), 'sub\040dir/g 2004-11-09 13:33:20 +0200', '... but not in the file');
 }
 ok_run('-w in UTC', '-w', '-i', 'Id.user:x', $f);
@@ -197,6 +197,17 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	local $ENV{TZ} = 'GMT0';
 	mkident('-w', '-i', 'Id.user:y', $f);
 	like(header('committer'), qr/ \+0000\z/, '... but +0000 for GMT');
+	is(value('git_ident.a.zone'), '+0000', '... also in git_ident');
+	is((mkident(qw( -Z -x git_ident.a.zone )))[0], "-0000\n", '... except with -Z');
+	{
+		local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0000';
+		is((mkident(qw( -Zi -x git_ident.c.t )))[0], "1100000000 -0000\n", '... or -Zi');
+	}
+	my $head = git(qw( rev-parse HEAD ));
+	is((mkident('-wZ'))[2], 0, '-wZ');
+	is(git(qw( rev-parse HEAD )), $head, '... does not rewrite HEAD');
+	mkident('-wZ', '-i', 'Id.user:x', $f);
+	like(header('committer'), qr/ -0000\z/, '... but affects a new committer');
 }
 
 # --- the reflog
@@ -205,10 +216,10 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	my $old = git(qw( rev-parse HEAD ));
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0000';
 	foreach (
-		[ '+0000', '+0000', '-wpZ', 'author and committer time zones' ],
+		[ '+0000', '+0000', '-wpZac', 'author and committer time zones' ],
 		[ '+0000', '+0000', '-wpZa', 'author time zone' ],
-		[ '+0100', '+0000', '-wpZ', 'committer time zone' ],
-		[ '-0000', '+0100', '-wZ', 'committer time zone' ],
+		[ '+0100', '+0000', '-wpZcaa', 'committer time zone' ],
+		[ '-0000', '+0000', '-wZc', 'committer time zone' ],
 	) {
 		my ($author, $committer, $flag, $want) = @$_;
 		(my $raw = git(qw( cat-file commit HEAD ))) =~ s/^(author .*) \S+$/$1 $author/m;
@@ -263,7 +274,7 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 		$want[2] = "mkident: change $want[2]";
 		is($set->('-w', map { ('-i', $_) } @$refs), join("\n", @want), "@$refs");
 	}
-	like($set->(qw( -wZa -i git_HEAD.a.zone:+0100 )), qr/ -0000\n/, '-Z applies after an assignment');
+	like($set->(qw( -wZa -i git_HEAD.a.zone:+0000 )), qr/ -0000\n/, '-Z applies after an assignment');
 	like($set->(qw( -wp -i git_HEAD.a.n:X -i git_HEAD.c.n:X )), qr/\A\Q$A\E\n\Q$C\E\n/, '-p undoes assignments');
 	is(git(qw( rev-parse HEAD^{tree} )), git('rev-parse', "$old^{tree}"), '... and the files are the same');
 
@@ -286,6 +297,10 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 		. ' -> "R <author\@example.com> 1000000000 -0600"' . "\nwould write HEAD\n", '-n prints the author');
 	git(qw( reset -q --hard ), $old);
 }
+
+is((capture("a v1\nb v2\n", $^X, $script, qw( -i -an -Zii ), $f))[2], 1, 'two values for one keyword');
+is((capture("a v1\n", $^X, $script, qw( -wi -Zaac ), $f))[2], 0, 'an empty -i, and repeated letters');
+is(id($f), 'a v1', '... modify the file');
 
 # --- the report
 {
@@ -326,6 +341,6 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	is(join(' ', glob '.git/*.lock *.tmp .git/*.tmp sub?dir/*.tmp'), '.git/index.lock', '... whose lock is not removed');
 	unlink '.git/index.lock';
 }
-foreach ([ '-Zp' ], [ qw( -Z -i Id:x ) ], [ qw( -a -x Id ) ], [ qw( -a -o x -i Id:x ) ]) {
+foreach ([ '-Zp' ], [ qw( -Za -i Id:x ) ], [ qw( -a -x Id ) ], [ qw( -a -o x -i Id:x ) ]) {
 	is((mkident(@$_, $f))[2], 2, "usage: @$_");
 }

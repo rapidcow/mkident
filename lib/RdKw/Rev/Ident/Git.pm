@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-30 00:42:26 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-30 00:54:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -40,7 +40,7 @@ use RdKw::Rev::Ident::Output;
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[acs]]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[aci]]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
@@ -51,7 +51,7 @@ EOF
 
 sub flags { 'ehntVawp'; }
 
-sub zulu_flags { ('acs', 'ac'); }
+sub zulu_flags { ('aci', 'i'); }
 
 # -w alone can still rewrite the time zones of HEAD.
 sub is_write
@@ -75,7 +75,7 @@ sub check_opts
 		$opt->{$_} && !$self->{write} and $usage->("-$_ should have -i or -I");
 	}
 	$opt->{p} && !$opt->{w} and $usage->('-p should have -w');
-	$self->{zulu}->{a} || $self->{zulu}->{c} and !$opt->{w} and $usage->('-Z should have -w');
+	$self->{zulu}->{a} || $self->{zulu}->{c} and !$opt->{w} and $usage->('-Za and -Zc should have -w');
 	if ($opt->{a} || $opt->{w}) {
 		defined $opt->{o} and $usage->('-o should be used without -a and -w');
 		grep { $_ eq '-' } @files
@@ -236,8 +236,8 @@ sub _ident
 		my $line = _git_line('var', "GIT_\U$who\E_IDENT");
 		my $given = $ENV{"GIT_\U$who\E_DATE"};
 		if ($line =~ / ([0-9]+) \+0000\z/) {
-			my $utc = defined $given && length $given ? ($given =~ /-0000\s*\z/)
-				: local_zone($1) eq '-0000';
+			my $utc = $self->zone(defined $given && length $given
+				? ($given =~ /(-0000)\s*\z/) ? $1 : '+0000' : local_zone($1)) eq '-0000';
 			$line =~ s/ \+0000\z/ -0000/ if $utc;
 		}
 		$line;
@@ -425,11 +425,11 @@ sub _plan_head
 	%new = %$old if $keep;
 	foreach my $who (qw( author committer )) {
 		$zulu->{ substr $who, 0, 1 } or next;
-		$keep ? $new{$who} =~ s/ \+0000\z/ -0000/ : $new{$who} =~ s/ [-+][0-9]{4}\z/ -0000/;
+		$new{$who} =~ s/ \+0000\z/ -0000/;
 	}
 	# A new committer that nobody asked for is no reason to rewrite HEAD.
 	$self->{edit_head} = $new{author} ne $old->{author}
-		|| (($assigned{committer} || ($zulu->{c} && $old->{committer} !~ / -0000\z/))
+		|| (($assigned{committer} || ($zulu->{c} && $old->{committer} =~ / \+0000\z/))
 			&& $new{committer} ne $old->{committer});
 	$self->{chose_committer} = $keep || $assigned{committer};
 	$self->{new_header} = \%new;

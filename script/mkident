@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-30 00:42:26 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-30 00:54:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -15,12 +15,12 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-Zs] [-o -|-o file]
+    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file]
             [-x keyword]... [-X keyword]... [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-Zs] [-o -|-o file] [-nt]
+    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file] [-nt]
             [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
     mkident [options] -i [""] [--] file
     mkident [options] -I [""] [--] file
@@ -134,7 +134,8 @@ input.  Its parts are those of C<.name>, so C<_[]> is the normalized name.
 
 The access, modification, and status change times of the current file.  The parts are
 the Unix time in whole seconds and the local time zone at that time, as in
-C<.unixtime>.  The zone is C<-0000> if it is called C<UTC> or C<UCT>, or with C<-Zs>.
+C<.unixtime>.  The zone is C<-0000> if it is called C<UTC> or C<UCT>.
+See also C<-Zi>.
 
 These have the fields C<.date>, C<.time>, C<.zone>, C<.datetime>, and C<.unixtime>.
 C<_.mtime> is the same as C<_.mtime.unixtime>.
@@ -214,10 +215,12 @@ Values are read and checked as usual, but whether the files are writable is not.
 In modify mode, copy the access and modification times of the input file to the
 output file, to the microsecond if possible.
 
-=item B<-Zs>
+=item B<-Z>[B<i>]
 
-Use UTC, written as C<-0000>, for the times of the current file (C<_.mtime>).  Another
-option cannot follow in the same argument.
+If the local time zone has offset 0, treat it as UTC, written as C<-0000>.  Without this
+option, it is C<+0000> unless it is called C<UTC> or C<UCT>.  Other zones are kept.  This
+affects the times of the current file (C<_.mtime>).  Another option cannot follow in the
+same argument.
 
 =item B<-x> I<keyword>
 

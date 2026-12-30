@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 113;
+use Test::More tests => 117;
 
 use Encode qw( encode );
 use FindBin;
@@ -53,18 +53,19 @@ is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-:', 'files, in
 		is_run([ qw( -x _.atime -x _.mtime[1] st ) ], '', "1000 +0530\n+0630\n", 'local time zones');
 		is_run([ qw( -x _.mtime.date -x _.mtime.time -x _.mtime.zone -x _.mtime.datetime[1:] -x _.mtime.unixtime[0] st ) ], '',
 			"2024-07-03\n16:16:40\n+0630\n16:16:40 +0630\n1720000000\n", 'fields of a time');
-		is_run([ qw( -Zs -x _.mtime.datetime st ) ], '', "2024-07-03 09:46:40 -0000\n", '-Zs is UTC');
+		is_run([ qw( -Zi -x _.mtime.zone st ) ], '', "+0630\n", '-Zi keeps other zones');
 		$ENV{TZ} = 'XST3:30';
 		is_run([ qw( -x _.atime st ) ], '', "1000 -0330\n", '... to the west');
 		$ENV{TZ} = 'GMT0';
 		is_run([ qw( -x _.atime st ) ], '', "1000 +0000\n", '... and GMT is not UTC');
+		is_run([ $_, qw( -x _.atime st ) ], '', "1000 -0000\n", "... except with $_") foreach qw( -Z -Zii );
 		utime 1000, 2000, 'st';
 	}
 	is_run([ qw( -x _[] -x Id.name[] .///./st ) ], '', "st\na/b\n", 'normalized paths');
 	is_run([ '-tiId.unixtime:${_.mtime}', 'st' ], '', '', 'the date from _.mtime');
 	is(join(' ', slurp('st'), (stat 'st')[9]), '$Id: a/./b 1970-01-01 00:33:20 -0000 $  2000', '... is what the file keeps');
 	fails([ "-x$_", 'st' ], '', qr/unknown variable/, 1, $_) foreach qw( _.size.date _.mtime.year );
-	is((mkident('', '-Z', 'st'))[2], 2, '-Z without a letter');
+	is((mkident('', '-Za', 'st'))[2], 2, '-Za without git');
 	fails([ qw( -x _.mode st ) ], '', qr/unknown variable/, 1, 'another part of the status');
 }
 is_run([ '-x', '${_}=${Id.version}', 'a.c' ], '', "a.c=v1\n", 'a template');

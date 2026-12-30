@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-30 00:42:26 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-30 00:54:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -17,9 +17,9 @@ git-mkident - git-specific mkident interface
 
     git mkident [mkident options] [-x|-X keyword]... [--] [file]...
     git mkident [mkident options] [-i|-I keyword[:value]]... [--] [file]...
-    git mkident [mkident options] [-aw] [-np] [-Z[acs]]
+    git mkident [mkident options] [-aw] [-np] [-Z[aci]]
                 [-i|-I keyword[:value]]... [--] file...
-    git mkident -w [-np] [-Z[acs]] [-i|-I git_HEAD.field[:value]]...
+    git mkident -w [-np] [-Z[aci]] [-i|-I git_HEAD.field[:value]]...
 
     # When and by whom was this file last modified?
     git mkident -x git_HEAD.a.datetime -x git_HEAD.a.name foo.c
@@ -127,14 +127,26 @@ options after all others:
 Without C<-p>, the author is preserved unless it is assigned.  The committer is
 you, and the time is now.
 
-=item B<-Z>[B<acs>]
+=item B<-Z>[B<aci>]
 
-Use UTC, written as C<-0000>.  C<a> is for the author and C<c> is for the committer
-that C<-w> writes in HEAD.  C<s> is for the times of files, as in L<mkident(1)>, and
-does not need C<-w>.  C<-Z> alone is C<-Zac>.  The letters must follow immediately.
+Turn the zone C<+0000> into C<-0000>, which stands for UTC.  Other zones are kept.
+The letters must follow immediately, and say where:
 
-This does not change the point in time.  With C<-p>, C<a> and C<c> only turn C<+0000> into
-C<-0000>, and other zones are kept.  Variables are not affected by C<a> and C<c>.
+=over
+
+=item C<i>
+
+The local time zone, in C<git_ident> and in the times of files (C<_.mtime>).  This also
+affects the new committer, which is C<git_ident.c>.  C<-Z> alone is C<-Zi>.
+
+=item C<a>
+
+=item C<c>
+
+The author and the committer that C<-w> writes in HEAD, even with C<-p>.  Variables
+are not affected.
+
+=back
 
 =back
 
@@ -171,12 +183,12 @@ This prints the branch, the new commit, and a diffstat from the old HEAD to the 
 
 If HEAD points to a ref that is not a branch, the full name of the ref is printed.
 
-HEAD is left alone if no file in it changes, and C<-Z> has nothing to change either.
+HEAD is left alone if no file in it changes, and C<-Za> and C<-Zc> have nothing to change either.
 It is an error to use C<-w> during a merge, a cherry-pick, or a revert.
 
 C<git_HEAD.a> and C<git_HEAD.c> are always the lines of a commit that exists.  If the
-last commit that modified a file is HEAD, they are the lines from before C<-w> and C<-Z>
-modify them.
+last commit that modified a file is HEAD, they are the lines from before C<-w>
+modifies them.
 
 =head2 Assignments to HEAD
 
@@ -190,7 +202,8 @@ C<.unixtime[1]> keeps the point in time.  C<.user> keeps the domain of the addre
 
 C<git_HEAD.c:${git_ident.c}> is the default without C<-p>.  An assignment to
 C<git_HEAD.c> or a part of it replaces this default, so the other parts are kept.
-C<-p> applies after all assignments and undoes them, and C<-Z> comes last.
+C<-p> applies after all assignments and undoes them, and C<-Za> and C<-Zc> come
+last.
 To modify the author and preserve the committer, use C<git_HEAD.c:${git_HEAD.c}>.
 
 This always modifies HEAD, and C<git_HEAD> in the I<value> is HEAD too, even if
@@ -202,9 +215,9 @@ must be the same for all of them.
 
 Git treats C<-0000> and C<+0000> as equal, and always writes C<+0000>.  Here,
 C<-0000> stands for UTC, and C<+0000> is the local time of a place, such as London in
-winter.  For a new committer line, B<git-mkident> writes C<-0000> if the zone is called
-C<UTC> or C<UCT> (C<%Z> of L<strftime(3)>), if C<GIT_COMMITTER_DATE> ends in C<-0000>, or
-if C<-Zc> is given.  The same goes for C<git_ident>, without C<-Zc>.
+winter.  For C<git_ident>, and thus for a new committer, the zone is C<-0000> if it is called
+C<UTC> or C<UCT> (C<%Z> of L<strftime(3)>), if C<GIT_AUTHOR_DATE> or
+C<GIT_COMMITTER_DATE> ends in C<-0000>, or if it has offset 0 and C<-Zi> is given.
 
 =head1 ENVIRONMENT
 

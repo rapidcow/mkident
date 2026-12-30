@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:42:26 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:54:57 -0000 claude $
 
 use 5.008;
 use strict;
@@ -84,7 +84,7 @@ sub _init_std
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e] [-Zs]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[i]]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
@@ -170,7 +170,7 @@ sub parse_flag
 }
 
 # The letters that -Z accepts, and what it means without any
-sub zulu_flags { ('s', ''); }
+sub zulu_flags { ('i', 'i'); }
 
 sub run
 {
@@ -337,6 +337,13 @@ sub literal
 	(escape(from_bytes($bytes, 1), $kind, $self->{ascii}), $kind);
 }
 
+# With -Zi, a local zone with offset 0 is UTC, whatever it is called.
+sub zone
+{
+	my ($self, $zone) = @_;
+	$self->{zulu}->{i} && $zone eq '+0000' ? '-0000' : $zone;
+}
+
 # The value and kind of a field of a time, or nothing if there is no such field
 sub time_value
 {
@@ -361,7 +368,7 @@ sub variable
 		exists $STAT{$what} or return;
 		my $n = $self->_stat($ctx->{file})->[$STAT{$what}];
 		return defined $f ? () : ($n, 'atom') if $what eq 'size';
-		return time_value($n, $self->{zulu}->{s} ? '-0000' : local_zone($n),
+		return time_value($n, $self->zone(local_zone($n)),
 			defined $f ? $f : 'unixtime');
 	}
 	$self->literal(Encode::encode('UTF-8', $ctx->{file}), 'path');
