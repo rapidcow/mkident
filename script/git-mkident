@@ -1,12 +1,12 @@
 #!perl
-# $Id: git-mkident v0.00_02 2026-12-30 10:34:41 -0000 claude $
+# $Id: git-mkident v0.00_03 2026-12-30 14:38:11 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -15,14 +15,15 @@ git-mkident - git-specific mkident interface
 
 =head1 SYNOPSIS
 
-    git mkident [mkident options] [-x|-X keyword]... [--] [file]...
+    git mkident [mkident options] [-x|-X keyword]... [-V template]...
+                [--] [file]...
     git mkident [mkident options] [-i|-I keyword[:value]]... [--] [file]...
     git mkident [mkident options] [-aw] [-np] [-Z[aci]]
                 [-i|-I keyword[:value]]... [--] file...
     git mkident -w [-np] [-Z[aci]] [-i|-I git_HEAD.field[:value]]...
 
     # When and by whom was this file last modified?
-    git mkident -x git_HEAD.a.datetime -x git_HEAD.a.name foo.c
+    git mkident -V '${git_HEAD.a.datetime} ${git_HEAD.a.name}' foo.c
 
     # Update the identity from the last commit that modified the file
     git mkident -i 'Id.datetime:${git_HEAD.a.datetime}' foo.c

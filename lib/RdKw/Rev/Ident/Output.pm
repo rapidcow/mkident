@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::Output;
-# $Id: Rev/Ident/Output.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
+# $Id: Rev/Ident/Output.pm v0.00_03 2026-12-30 14:38:11 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME

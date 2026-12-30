@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_03 2026-12-30 14:38:11 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_02';
+our $VERSION = '0.00_03';
 $VERSION = version->parse($VERSION);
 
 use Exporter ();
@@ -51,6 +51,10 @@ code such as C<$HOME:$PATH>.
 The first string with that keyword, or undef.  This also finds the
 unexpanded forms C<$Keyword$> and C<$Keyword:$>.
 
+=item B<find_keywords>( I<bytes>, I<key> )
+
+All strings that B<find_keyword> could find, in order.
+
 =item B<from_bytes>( I<bytes>[, I<literal>] )
 
 Decode UTF-8, and escape each byte that is not part of a valid character.
@@ -74,13 +78,20 @@ Decode the escapes that make up non-ASCII characters.  ASCII escapes are kept.
 =item B<parse_ref>( I<string> )
 
 Split C<NAME.FIELD[SLICE]> into a hash of C<name>, C<field>, and C<slice>.
-Return undef if it is malformed.
+If I<NAME> consists of letters, an index or a range can follow it (C<Id1>, C<Id0,-1>).
+This is C<range>.  C<var> is the whole name, digits included, if it can be that of a
+variable.  Return undef if the string is malformed.
 
 =item B<take>( I<value>, I<kind>, I<slice> )
 
 The part of a value that I<slice> (C<1:-1>) selects.  The I<kind> is
-C<path>, C<words>, or C<chars>.  The empty slice normalizes a path: it removes
-empty parts and C<.>, and each C<..> with the part before it.
+C<path>, C<words>, or C<chars>.  With a comma (C<0,2>), the parts are separated
+by NUL characters.  The empty slice and C<:> normalize a path: they remove empty
+parts and C<.>, and each C<..> with the part before it.
+
+=item B<pick>( I<slice>, I<item>... )
+
+The items that I<slice> selects.
 
 =item B<put>( I<value>, I<kind>, I<slice>, I<new> )
 
@@ -133,9 +144,9 @@ use RdKw::I18N::CodeSets ();
 use RdKw::I18N::CodeSets::Functions qw( diag );
 
 our @EXPORT_OK = qw(
-	keywords find_keyword
+	keywords find_keyword find_keywords
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take put epoch from_epoch local_zone);
+	parse_ref take pick put epoch from_epoch local_zone);
 
 my $OCTAL = qr/\\([0-3][0-7][0-7])/;
 
@@ -165,16 +176,21 @@ sub keywords
 	@found;
 }
 
-sub find_keyword
+sub find_keyword { (find_keywords(@_))[0]; }
+
+sub find_keywords
 {
 	my ($bytes, $key) = @_;
-	$bytes =~ /\$\Q$key\E(?::(?:[ \t]([^\$\n]*))?)?\$/ or return undef;
-	+{
-		key => $key,
-		value => _strip(defined $1 ? $1 : ''),
-		start => $-[0],
-		length => $+[0] - $-[0],
-	};
+	my @found;
+	while ($bytes =~ /\$\Q$key\E(?::(?:[ \t]([^\$\n]*))?)?\$/g) {
+		push @found, {
+			key => $key,
+			value => _strip(defined $1 ? $1 : ''),
+			start => $-[0],
+			length => $+[0] - $-[0],
+		};
+	}
+	@found;
 }
 
 sub _strip
@@ -235,19 +251,28 @@ sub unescape_unicode
 sub parse_ref
 {
 	my ($s) = @_;
-	$s =~ /\A(\w+)((?:\.[A-Za-z]+)*)(?:\[([^\[\]]*)\])?\z/
-		or return undef;
-	my ($name, $field, $slice) = ($1, $2, $3);
-	$field =~ s/\A\.//;
-	+{
-		name => $name,
-		field => length $field ? $field : undef,
-		slice => $slice,
-	};
+	my $rest = qr/((?:\.[A-Za-z]+)*)(?:\[([^\[\]]*)\])?/;
+	my %r;
+	if ($s =~ /\A([A-Za-z]+)([-+]?[0-9]+)?([,:](?:[-+]?[0-9]+)?)?$rest\z/) {
+		my ($name, $index, $to) = ($1, $2, $3);
+		@r{qw( name field slice )} = ($name, $4, $5);
+		$r{keyword} = 1;
+		$r{range} = join '', grep { defined } $index, $to if defined $index || defined $to;
+		$r{var} = $name . (defined $index ? $index : '') unless defined $to;
+	} elsif ($s =~ /\A(\w+)$rest\z/) {
+		@r{qw( name field slice )} = ($1, $2, $3);
+		$r{var} = $r{name};
+	} else {
+		return undef;
+	}
+	$r{field} =~ s/\A\.//;
+	$r{field} = undef unless length $r{field};
+	\%r;
 }
 
 # The offset and count of a slice in a list of $n items.  $open is true if the
-# slice has no upper bound, and $one if it is an index.  `-0' is $n.
+# slice has no upper bound, and $one if it is an index.  `-0' is $n.  The end is
+# excluded after a colon, as in Python, and included after a comma, as in sed.
 sub _range
 {
 	my ($slice, $n) = @_;
@@ -256,16 +281,16 @@ sub _range
 		($i =~ /\A-(.*)/) ? $n - $1 : 0 + $i;
 	};
 	return (0, $n, 1, 0) if $slice eq '';
-	if ($slice =~ /\A-?[0-9]+\z/) {
+	if ($slice =~ /\A[-+]?[0-9]+\z/) {
 		my $i = $at->($slice);
 		return ($i, $i >= 0 && $i < $n ? 1 : 0, 0, 1);
 	}
-	$slice =~ /\A(-?[0-9]+)?:(-?[0-9]+)?\z/
+	$slice =~ /\A([-+]?[0-9]+)?([:,])([-+]?[0-9]+)?\z/
 		or die diag("%q should be an index or a slice", "[$slice]") . "\n";
-	my ($from, $to) = ($1, $2);
+	my ($from, $sep, $to) = ($1, $2, $3);
 	my $open = !defined $to;
 	$from = defined $from ? $at->($from) : 0;
-	$to = defined $to ? $at->($to) : $n;
+	$to = defined $to ? $at->($to) + ($sep eq ',' ? 1 : 0) : $n;
 	foreach ($from, $to) {
 		$_ = 0 if $_ < 0;
 		$_ = $n if $_ > $n;
@@ -303,21 +328,26 @@ sub _normpath
 
 my %GLUE = ( path => '/', chars => '', words => ' ' );
 
+sub pick
+{
+	my ($slice, @item) = @_;
+	my ($from, $n) = _range($slice, scalar @item);
+	$n ? @item[$from .. $from + $n - 1] : ();
+}
+
 sub take
 {
 	my ($s, $kind, $slice) = @_;
 	return $s unless defined $slice;
 	exists $GLUE{$kind} or die diag("[%s] should follow a field with parts", $slice) . "\n";
-	return _normpath($s) if $kind eq 'path' && $slice eq '';
-	my @part = _split($s, $kind);
-	my ($from, $n) = _range($slice, scalar @part);
-	$n ? join($GLUE{$kind}, @part[$from .. $from + $n - 1]) : '';
+	return _normpath($s) if $kind eq 'path' && $slice =~ /\A:?\z/;
+	join $slice =~ /,/ ? "\0" : $GLUE{$kind}, pick($slice, _split($s, $kind));
 }
 
 sub put
 {
 	my ($s, $kind, $slice, $new) = @_;
-	$new = _normpath($new) if $kind eq 'path' && $slice eq '';
+	$new = _normpath($new) if $kind eq 'path' && $slice =~ /\A:?\z/;
 	my @part = _split($s, $kind);
 	my ($from, $n, undef, $one) = _range($slice, scalar @part);
 	# The first and the last word of an empty text are the word to add.
