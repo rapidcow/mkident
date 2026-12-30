@@ -1,12 +1,12 @@
 #!perl
-# $Id: mkident v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: mkident v0.00_02 2026-12-30 10:42:33 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -15,13 +15,15 @@ mkident - access and modify revision identity
 
 =head1 SYNOPSIS
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file]
-            [-x keyword]... [-X keyword]... [--] [-|file]...
+    mkident [-C codeset]... [-0[octal]] [-eq] [-n] [-Z[i]] [-v var=value]...
+            [-E name]... [-o -|-o file] [-x keyword]... [-X keyword]...
+            [--] [-|file]...
     mkident [options] -x "" [--] [-|file]
     mkident [options] [-X [""]] [--] [-|file]
 
-    mkident [-C codeset]... [-0[octal]] [-e] [-Z[i]] [-o -|-o file] [-nt]
-            [-i keyword[:value]]... [-I keyword[:value]]... [--] [-|file]...
+    mkident [-C codeset]... [-0[octal]] [-eq] [-nt] [-Z[i]] [-v var=value]...
+            [-E name]... [-o -|-o file] [-i keyword[:value]]...
+            [-I keyword[:value]]... [--] [-|file]...
     mkident [options] -i [""] [--] file
     mkident [options] -I [""] [--] file
 
@@ -31,6 +33,9 @@ mkident - access and modify revision identity
 
     # Update the date, and use the file name without its first directory
     mkident -i Id.datetime:2026-12-29T08:35:28Z -i 'Id.name:${_[1:]}' lib/Foo.pm
+
+    # Convert a time, without a file
+    mkident -x Id.unixtime -v 'Id=- 2020-02-02 02:02:02 -0000' /dev/null
 
     # Copy all keywords from one file to another
     mkident -x "" old.c | mkident -i "" new.c
@@ -47,6 +52,9 @@ once, the first one is used.  It may be unexpanded (C<$Id$>).  It is an error
 if a file does not have the keyword.
 
 Without a I<file>, or if I<file> is C<->, B<mkident> reads the standard input.
+F</dev/null> is never opened, and has no keywords.  It is of use with C<-v>.
+
+Modify mode prints a report.  See L</REPORT>.
 
 =head1 KEYWORDS
 
@@ -146,7 +154,13 @@ The size of the current file in bytes.
 
 The status is from before B<mkident> reads or modifies the file.
 
+=item B<env_>I<name>
+
+The environment variable I<name>, if C<-E> I<name> is given.
+
 =back
+
+C<-v> adds more variables, and can replace all of the above.
 
 =head2 Interpolation
 
@@ -195,20 +209,30 @@ There, C<-o> requires that there be one input file.
 
 =item B<-n>
 
-In modify mode, write nothing.  Print the old and the new value of each keyword that
-would change, the old and the new times of the output file as Unix times, and then the
-files that would be written:
-
-    foo.c: Id: "foo.c v1 2026-12-29 08:35:28 -0600 me" -> "foo.c v2 2026-12-29 08:35:28 -0600 me"
-    foo.c: atime: 1798554930.25 -> 1798576971.018273
-    foo.c: mtime: 1798554928.5 -> 1798576971.018273
-    would write foo.c
-
-An empty value (C<"">) stands for a file that does not exist.  Without C<-t>, the new
-times are the current time.  With C<-t>, they are those of the input file, so there is
-nothing to print if a file is modified in place.
+Write no file.  The report says C<Would write> instead of C<Wrote>, and has the current
+time as the new times, or with C<-t>, those of the input file.  If there is nothing to
+write, print nothing.  In access mode, this only matters with C<-o>.
 
 Values are read and checked as usual, but whether the files are writable is not.
+In modify mode, there must be an output file.
+
+=item B<-q>
+
+Do not print the report.
+
+=item B<-v> I<var>=I<value>
+
+Set the variable I<var>, which consists of letters, digits, and underscores.  The I<value>
+is taken literally: there are no escapes, no interpolation, and white space is kept.
+It is normalized as usual when it is written to a file.
+
+I<var> replaces a keyword or variable of the same name, wherever a value is read.  It can
+have the fields of a keyword (C<-v "Id=foo.c v1" -x Id.version>).  Its parts are words.
+
+=item B<-E> I<name>
+
+Set the variable C<env_I<name>> to the environment variable I<name>, as C<-v> does.
+It is an error if there is none.
 
 =item B<-t>
 
@@ -365,6 +389,23 @@ copies them from the input file.
 
 It is an error if the output file exists and is not writable.  A device or a pipe
 is written directly.  A file whose contents would not change is left alone.
+
+=head1 REPORT
+
+In modify mode, B<mkident> prints the old and the new value of each keyword that changed,
+the old and the new C<_.atime> and C<_.mtime> of the output file, and then the files that
+were written.  C<< -> >> follows a symbolic link:
+
+    foo.c: Id: "foo.c v1 2026-12-29 08:35:28 -0600 me" -> "foo.c v2 2026-12-29 08:35:28 -0600 me"
+    foo.c: _.atime: 1798554930.25 -> 1798576971.018273
+    foo.c: _.mtime: 1798554928.5 -> 1798576971.018273
+    Wrote foo.c
+    Wrote link.c -> src/link.c
+
+An empty value (C<"">) stands for a file that did not exist.  Times that stay the
+same, as with C<-t>, are not printed.  In access mode, only the file of C<-o> is reported.
+
+There is no report with C<-q>, or if a modified file goes to the standard output.
 
 =head1 EXIT STATUS
 

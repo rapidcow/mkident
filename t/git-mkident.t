@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 132;
+	plan tests => 137;
 }
 
 $ENV{HOME} = $dir;
@@ -50,7 +50,7 @@ sub ok_run
 sub dry_run
 {
 	my $out = ok_run(@_);
-	$out =~ s/^.*: [am]time: .*\n//mg;
+	$out =~ s/^.*: _\.[am]time: .*\n//mg;
 	$out =~ s/^HEAD: committer: .*\n//mg;
 	$out;
 }
@@ -136,13 +136,13 @@ like(status(), qr/\A M /, '... and nothing is staged');
 git('checkout', '--', $f);
 
 spew($f, slurp($f) . "unstaged\n");
-is(dry_run('-an', '-an', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\n", '-n says what -a would write');
+is(dry_run('-an', '-an', @SET, $f), "$CHANGE\nWould write `$f'\nWould write :`$f'\n", '-n says what -a Would write');
 is(id($f), undef, '... and writes nothing');
 {
 	my $text = slurp($f);
 	spew($f, "\$Id: old \$\n");
 	is(dry_run('-an', '-an', '-i', 'Id:new', $f),
-		"`$f': Id: old -> new\n:`$f': Id: \"\" -> new\nwould write `$f'\nwould write :`$f'\n",
+		"`$f': Id: \"old\" -> \"new\"\n:`$f': Id: \"\" -> \"new\"\nWould write `$f'\nWould write :`$f'\n",
 		'... and what differs between the places');
 	spew($f, $text);
 }
@@ -159,10 +159,10 @@ git(qw( reset -q --hard ));
 # --- HEAD
 {
 	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0200';
-	is(dry_run('-wn', '-wn', @SET, $f), "$CHANGE\nwould write `$f'\nwould write :`$f'\nwould write HEAD:`$f'\nwould write HEAD\n",
-		'-n says what -w would write');
+	is(dry_run('-wn', '-wn', @SET, $f), "$CHANGE\nWould write `$f'\nWould write :`$f'\nWould write HEAD:`$f'\nWould write HEAD\n",
+		'-n says what -w Would write');
 	like(ok_run('-w', '-w', @SET, $f),
-		qr/\A\[\S+ [0-9a-f]+\] rename\n sub dir\/g +\| +2 \+-\n 1 file changed, 1 insertion\(\+\), 1 deletion\(-\)\n\z/,
+		qr/^Wrote `sub dir\/g'\nWrote :`sub dir\/g'\nWrote HEAD:`sub dir\/g'\nWrote HEAD\n\[\S+ [0-9a-f]+\] rename\n sub dir\/g +\| +2 \+-\n 1 file changed, 1 insertion\(\+\), 1 deletion\(-\)\n\z/m,
 		'... prints the commit and a diffstat');
 }
 is(status(), '', '-w leaves nothing to commit');
@@ -294,7 +294,7 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	$set->('-w', '-i', 'Id.user:q', '-i', 'git_HEAD.a.n:Q', $f);
 	is(join(' ', header('author'), id($f) =~ /(\S+)\z/), 'Q <author@example.com> 1000000000 -0600 q', 'a keyword and git_HEAD');
 	is((mkident('-wn', '-i', 'git_HEAD.a.n:R', '-i', 'git_HEAD.c:${git_HEAD.c}'))[0], 'HEAD: author: "Q <author\@example.com> 1000000000 -0600"'
-		. ' -> "R <author\@example.com> 1000000000 -0600"' . "\nwould write HEAD\n", '-n prints the author');
+		. ' -> "R <author\@example.com> 1000000000 -0600"' . "\nWould write HEAD\n", '-n prints the author');
 	git(qw( reset -q --hard ), $old);
 }
 
@@ -305,15 +305,20 @@ is(id($f), 'a v1', '... modify the file');
 # --- the report
 {
 	my $branch = git(qw( symbolic-ref --short HEAD ));
-	like(ok_run('-w on a branch', '-w', '-i', 'Id.user:b', $f), qr/\A\[\Q$branch\E [0-9a-f]/, '... prints its name');
+	like(ok_run('-w on a branch', '-w', '-i', 'Id.user:b', $f), qr/^\[\Q$branch\E [0-9a-f]/m, '... prints its name');
 	git(qw( update-ref refs/notes/commits HEAD ));
 	git(qw( symbolic-ref HEAD refs/notes/commits ));
-	like((mkident('-w', '-i', 'Id.user:c', $f))[0], qr/\A\[refs\/notes\/commits [0-9a-f]/, 'another ref has its full name');
+	like((mkident('-w', '-i', 'Id.user:c', $f))[0], qr/^\[refs\/notes\/commits [0-9a-f]/m, 'another ref has its full name');
 	git(qw( checkout -q --detach ));
-	like((mkident('-w', '-i', 'Id.user:d', $f))[0], qr/\A\[detached HEAD [0-9a-f]/, 'a detached HEAD');
+	like((mkident('-w', '-i', 'Id.user:d', $f))[0], qr/^\[detached HEAD [0-9a-f]/m, 'a detached HEAD');
 	git('symbolic-ref', 'HEAD', "refs/heads/$branch");
 	git(qw( reset -q --hard ));
-	is((mkident('-a', '-i', 'Id.user:e', $f))[0], '', '-a prints nothing');
+	is((mkident('-aq', '-i', 'Id.user:e', $f))[0], '', '-aq prints nothing');
+	is((mkident('-wq', '-i', 'Id.user:e', $f))[0], '', '... and neither does -wq');
+	is((mkident('-wn'))[0], "", '-wn alone');
+	is((mkident(qw( -vgit_HEAD=x -x git_HEAD ), $f))[0], "x\n", '-v shadows git_HEAD');
+	is((mkident('-wq', '-v', 'who=X Y', '-i', 'git_HEAD.a.n:${who}'))[2], 0, '-v and git_HEAD');
+	like(header('author'), qr/\AX Y </, '... needs no file');
 	git(qw( reset -q --hard ));
 }
 

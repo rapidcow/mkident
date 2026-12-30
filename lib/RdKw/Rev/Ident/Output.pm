@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::Output;
-# $Id: Rev/Ident/Output.pm v0.00_01 2026-12-30 04:11:26 -0600 gemini $
+# $Id: Rev/Ident/Output.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -99,7 +99,7 @@ sub _guard
 }
 
 # The file at the end of a chain of symbolic links.  It might not exist.
-sub _follow
+sub follow
 {
 	my ($path, $name) = @_;
 	foreach (1 .. 40) {
@@ -119,7 +119,7 @@ sub stage
 	my $self = bless {
 		name => $opt{name},
 		bytes => $bytes,
-		path => _follow($path, $opt{name}),
+		path => follow($path, $opt{name}),
 	}, $class;
 	$path = $self->{path};
 

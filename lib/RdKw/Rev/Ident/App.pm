@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_02 2026-12-30 10:42:33 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -27,10 +27,11 @@ it for L<git-mkident(1)>.
 
 use Encode ();
 use File::Basename qw( basename );
+use IO::Handle ();
 use Time::HiRes ();
 
 use RdKw::I18N::CodeSets ();
-use RdKw::I18N::CodeSets::Functions qw( diag tagmsg to_fs un_argv );
+use RdKw::I18N::CodeSets::Functions qw( diag getenv tagmsg to_fs un_argv un_fs );
 use RdKw::Rev::Ident qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
@@ -84,9 +85,9 @@ sub _init_std
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[i]]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-q] [-Z[i]] [-v var=value]... [-E name]...';
 	<<EOF;
-usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
@@ -95,12 +96,12 @@ EOF
 # A usage error is thrown as a reference to its message.
 sub _usage { my $mesg = shift; die \$mesg; }
 
-sub flags { 'ehntV'; }
+sub flags { 'ehnqtV'; }
 
 sub new
 {
 	my ($class, %opt) = @_;
-	bless { %opt, sep => "\n", refs => [], opt => {} }, $class;
+	bless { %opt, sep => "\n", refs => [], opt => {}, vars => {} }, $class;
 }
 
 # Parse the options, and return the files.
@@ -123,21 +124,32 @@ sub parse_opts
 				my $o = length $digits ? oct $digits : 0;
 				$o <= 0377 or _usage(diag("-0%s should be at most -0377", $digits));
 				$self->{sep} = chr $o;
-			} elsif ($c =~ /\A[iIxXo]\z/) {
+			} elsif ($c =~ /\A[iIxXovE]\z/) {
 				my $arg = $rest;
 				$rest = '';
 				if (!length $arg) {
 					# No keyword starts with a dash, so -X, -i, and -I may
 					# come without one.
-					if (@args && ($args[0] !~ /\A-/ || $c =~ /\A[xo]\z/)) {
+					if (@args && ($args[0] !~ /\A-/ || $c =~ /\A[xovE]\z/)) {
 						$arg = shift @args;
-					} elsif ($c =~ /\A[xo]\z/) {
+					} elsif ($c =~ /\A[xovE]\z/) {
 						_usage("-$c should have an argument");
 					}
 				}
 				if ($c eq 'o') {
 					length $arg or _usage('-o should have a file name');
 					$opt->{o} = $arg;
+				} elsif ($c eq 'v') {
+					my ($name, $value) = ($arg =~ /\A(\w+)=(.*)\z/s)
+						or _usage(diag("-v %q should be a name, `=', and a value", $arg));
+					$self->{vars}->{$name} = $value;
+				} elsif ($c eq 'E') {
+					$arg =~ /\A\w+\z/
+						or _usage(diag("-E %q should be the name of a variable", $arg));
+					my $value = getenv($arg);
+					defined $value
+						or die diag("the environment should have the variable %q", $arg) . "\n";
+					$self->{vars}->{"env_$arg"} = $value;
 				} else {
 					push @{ $self->{refs} }, [ $c, $arg ];
 				}
@@ -225,8 +237,7 @@ sub check_opts
 		$self->{all} && $files[0] eq '-'
 			and _usage('the file should have a name, since the values come from the standard input');
 	}
-	if ($opt->{n}) {
-		$self->{write} or _usage('-n should have -i or -I');
+	if ($opt->{n} && $self->{write}) {
 		(defined $opt->{o} ? $opt->{o} eq '-' : grep { $_ eq '-' } @files)
 			and _usage('-n should have an output file');
 	}
@@ -254,7 +265,7 @@ sub _parse_keyword
 	}
 	my $ref = parse_ref($r{label})
 		or _usage(diag("%q should be a keyword", $r{label}));
-	if ($ref->{name} =~ /_/) {
+	if ($self->{write} ? $ref->{name} !~ /\A[A-Za-z]+\z/ : $self->_is_variable($ref->{name})) {
 		$self->check_assign($ref, $r{label}) if $self->{write};
 	} else {
 		defined $ref->{field} && !RdKw::Rev::Ident->kind($ref->{field})
@@ -263,6 +274,13 @@ sub _parse_keyword
 			and _usage(diag("%q should name a field before the slice", $r{label}));
 	}
 	+{ %r, ref => $ref };
+}
+
+# A variable from -v can have the name of a keyword.
+sub _is_variable
+{
+	my ($self, $name) = @_;
+	exists $self->{vars}->{$name} || $name !~ /\A[A-Za-z]+\z/;
 }
 
 # Variables are read-only here.
@@ -277,6 +295,7 @@ sub check_assign
 sub _slurp
 {
 	my ($self, $file) = @_;
+	return '' if $file eq '/dev/null';
 	return $self->_read_all(\*STDIN, $file) if $file eq '-';
 	open my $fh, '<', to_fs($file, { prog => undef })
 		or die diag("cannot read %q: %m", $file) . "\n";
@@ -378,19 +397,30 @@ sub value
 {
 	my ($self, $ctx, $ref, $label) = @_;
 	my ($name, $field, $slice) = @{$ref}{qw( name field slice )};
-	if ($name =~ /_/) {
+	if (exists $self->{vars}->{$name}) {
+		my $value = from_bytes(Encode::encode('UTF-8', $self->{vars}->{$name}), 1);
+		$value = _field($value, $name, $field, $slice) if defined $field;
+		$value = escape($value, 'words', $self->{ascii});
+		return defined $field ? $value : take($value, 'words', $slice);
+	}
+	if ($self->_is_variable($name)) {
 		my ($value, $kind) = $self->variable($ctx, $name, $field);
 		defined $value or die diag("unknown variable %q", $label) . "\n";
 		return take($value, $kind, $slice);
 	}
 	my $found = $self->_find($ctx, $name);
 	my $value = from_bytes($found->{value});
-	if (defined $field) {
-		my $id = eval { RdKw::Rev::Ident->parse($value) }
-			or die diag("%q: %s: %s", $ctx->{file}, $name, $@);
-		$value = $id->get($field, $slice);
-	}
+	$value = _field($value, diag("%q: %s", $ctx->{file}, $name), $field, $slice)
+		if defined $field;
 	escape($value, 'words', $self->{ascii});
+}
+
+sub _field
+{
+	my ($value, $label, $field, $slice) = @_;
+	my $id = eval { RdKw::Rev::Ident->parse($value) }
+		or die "$label: $@";
+	$id->get($field, $slice);
 }
 
 sub _find
@@ -415,7 +445,7 @@ sub _expand
 	return '\\044' if $expr eq '$';
 	my $ref = parse_ref($expr)
 		or die diag("%q should be a keyword or a variable", "\${$expr}") . "\n";
-	defined $ref->{slice} && $ref->{name} !~ /_/ && !defined $ref->{field}
+	defined $ref->{slice} && !$self->_is_variable($ref->{name}) && !defined $ref->{field}
 		and die diag("%q should name a field before the slice", "\${$expr}") . "\n";
 	$self->value($ctx, $ref, $expr);
 }
@@ -448,12 +478,14 @@ sub do_read
 	}
 	my $out = join '', map { $_ . $self->{sep} } @records;
 
-	my $o = $self->{opt}->{o};
-	if (defined $o && $o ne '-') {
-		$self->stage($o, $out)->commit;
-	} else {
-		_print($out);
+	my $opt = $self->{opt};
+	if (defined $opt->{o} && $opt->{o} ne '-') {
+		my $say = $self->label($opt->{o});
+		$self->stage($opt->{o}, $out)->commit unless $opt->{n};
+		$self->report($say);
+		return;
 	}
+	_print($out);
 }
 
 sub _format_record
@@ -470,7 +502,7 @@ sub _format_record
 sub _print
 {
 	my ($bytes) = @_;
-	(print STDOUT $bytes) && close STDOUT
+	(print STDOUT $bytes) && defined STDOUT->flush
 		or die diag("cannot write the standard output: %m") . "\n";
 }
 
@@ -585,7 +617,7 @@ sub transform
 		}
 		@found = sort { $a->{start} <=> $b->{start} } values %found;
 	}
-	$self->_note_changes($ctx, @found) if $self->{opt}->{n};
+	$self->_note_changes($ctx, @found);
 	foreach my $k (reverse @found) {
 		my $new = Encode::encode('UTF-8', $k->{new});
 		substr($bytes, $k->{start}, $k->{length},
@@ -599,31 +631,28 @@ sub do_write
 	my ($self, @files) = @_;
 	my $opt = $self->{opt};
 	$self->read_records;
-	my (@todo, @say);
+	my (@todo, @say, $stdout);
 	foreach my $file (@files) {
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
 		my $to = defined $opt->{o} ? $opt->{o} : $file;
 		if ($to eq '-') {
-			_print($new);
-			return;
+			$stdout = $new;
+			next;
 		}
 		# There is nothing to do, unless this makes a copy.
 		next if !defined $opt->{o} && $new eq $ctx->{bytes};
-		if ($opt->{n}) {
-			$self->note_times($file, $to);
-			push @say, diag('%#q', $to);
-			next;
-		}
+		$self->note_times($file, $to);
+		push @say, $self->label($to);
 		push @todo, $self->stage($to, $new,
 			$file ne '-' ? (attrs => $file) : (),
-			$opt->{t} ? (mtime => $file) : ());
+			$opt->{t} ? (mtime => $file) : ()) unless $opt->{n};
 	}
 	$_->commit foreach @todo;
-	$self->print_dry_run(@say) if $opt->{n};
+	defined $stdout ? _print($stdout) : $self->report(@say);
 }
 
-# Remember what -n prints about the values.  Another copy of the same file with
+# Remember what to report about the values.  Another copy of the same file with
 # the same change is not worth a line.
 sub _note_changes
 {
@@ -632,28 +661,44 @@ sub _note_changes
 	foreach my $k (@found) {
 		my $old = from_bytes($k->{value});
 		next if $old eq $k->{new};
-		my $change = diag('%s: %#Q -> %#Q', $k->{key}, $old, $k->{new});
+		my $change = diag('%s: %Q -> %Q', $k->{key}, $old, $k->{new});
 		next if $self->{noted}->{ $ctx->{file} }->{$change}++;
 		push @{ $self->{changes} }, "$label: $change";
 	}
 }
 
-# The times that $to would get if it were written now.  With -t, they are those
-# of $file.
+# A file that will be written, and the file that a symbolic link points to
+sub label
+{
+	my ($self, $file) = @_;
+	my $path = to_fs($file, { prog => undef });
+	my $to = RdKw::Rev::Ident::Output::follow($path, $file);
+	$to eq $path ? diag('%#q', $file)
+		: diag('%#q -> %#q', $file, un_fs($to, { prog => undef, check => Encode::FB_PERLQQ() }));
+}
+
+# Remember the times of $to before it is written.  The new times are there once
+# it is written.  With -n, they are the current time, or with -t, those of $file.
 sub note_times
 {
 	my ($self, $file, $to) = @_;
-	my @old = Time::HiRes::stat(to_fs($to, { prog => undef }));
+	my $path = to_fs($to, { prog => undef });
+	my @old = Time::HiRes::stat($path);
 	# A device is written directly, and the system sets its times.
-	return if @old && !-f to_fs($to, { prog => undef });
-	my $now = $self->{now} ||= Time::HiRes::time();
-	my @new = $self->{opt}->{t} ? (Time::HiRes::stat(to_fs($file, { prog => undef })))[8, 9]
-		: ($now, $now);
-	foreach my $i (0, 1) {
-		my ($old, $new) = map { _format_time($_) } $old[8 + $i], $new[$i];
-		push @{ $self->{changes} }, diag('%#q: %s: %#Q -> %#Q', $to,
-			('atime', 'mtime')[$i], $old, $new) if $old ne $new;
+	return if @old && !-f $path;
+	my @new;
+	if ($self->{opt}->{n}) {
+		my $now = $self->{now} ||= Time::HiRes::time();
+		@new = $self->{opt}->{t} ? (Time::HiRes::stat(to_fs($file, { prog => undef })))[8, 9]
+			: ($now, $now);
 	}
+	push @{ $self->{changes} }, sub {
+		@new = (Time::HiRes::stat($path))[8, 9] unless @new;
+		map {
+			my ($old, $new) = map { _format_time($_) } $old[8 + $_], $new[$_];
+			$old eq $new ? () : diag('%#q: %s: %#Q -> %#Q', $to, ('_.atime', '_.mtime')[$_], $old, $new);
+		} 0, 1;
+	};
 }
 
 sub _format_time
@@ -664,11 +709,16 @@ sub _format_time
 	$s;
 }
 
-sub print_dry_run
+# Print what was written, or with -n, what would be.
+sub report
 {
 	my ($self, @files) = @_;
-	_print(Encode::encode('UTF-8', join '', map { "$_\n" }
-		@{ $self->{changes} || [] }, map { "would write $_" } @files));
+	my $opt = $self->{opt};
+	return if $opt->{q};
+	my $did = $opt->{n} ? 'Would write' : 'Wrote';
+	my @line = map { ref $_ ? $_->() : $_ } @{ $self->{changes} || [] };
+	push @line, map { "$did $_" } @files;
+	_print(join '', map { Encode::encode('UTF-8', "$_\n") } @line);
 }
 
 =head1 SEE ALSO

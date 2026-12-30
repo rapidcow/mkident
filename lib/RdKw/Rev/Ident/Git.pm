@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_02 2026-12-30 10:38:04 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 use RdKw::Rev::Ident::App;
@@ -40,16 +40,16 @@ use RdKw::Rev::Ident::Output;
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e] [-Z[aci]]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-q] [-Z[aci]] [-v var=value]... [-E name]...';
 	<<EOF;
-usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
+usage: $prog $common [-n] [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
        $prog $common [-aw] [-npt] [-i|-I keyword[:value]]... [--] [file]...
        $prog -h | -V
 EOF
 }
 
-sub flags { 'ehntVawp'; }
+sub flags { 'ehnqtVawp'; }
 
 sub zulu_flags { ('aci', 'i'); }
 
@@ -476,7 +476,7 @@ sub do_write
 		my $ctx = $self->context($file);
 		my $new = $self->transform($ctx);
 		if ($new ne $ctx->{bytes}) {
-			$self->note_times($file, $file) if $opt->{n};
+			$self->note_times($file, $file);
 			push @todo, [ $file, $new ];
 		}
 		foreach my $where (@place) {
@@ -490,15 +490,15 @@ sub do_write
 		}
 	}
 
+	my @say = map { $self->label($_->[0]) } @todo;
+	push @say, map { diag(':%#q', from_bytes($_->[2])) } @{ $entry{index} || [] };
+	push @say, map { diag('HEAD:%#q', from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
+	if ($entry{HEAD} || $self->{edit_head}) {
+		push @say, 'HEAD';
+		$self->_note_head;
+	}
 	if ($opt->{n}) {
-		my @say = map { diag('%#q', $_->[0]) } @todo;
-		push @say, map { diag(':%#q', from_bytes($_->[2])) } @{ $entry{index} || [] };
-		push @say, map { diag('HEAD:%#q', from_bytes($_->[2])) } @{ $entry{HEAD} || [] };
-		if ($entry{HEAD} || $self->{edit_head}) {
-			push @say, 'HEAD';
-			$self->_note_head;
-		}
-		$self->print_dry_run(@say);
+		$self->report(@say);
 		return;
 	}
 
@@ -525,7 +525,8 @@ sub do_write
 			or die diag("cannot replace the index: %m") . "\n";
 		RdKw::Rev::Ident::Output::forget($lock);
 	}
-	$self->_report($commit) if defined $commit;
+	$self->report(@say);
+	$self->_report_commit($commit) if defined $commit && !$opt->{q};
 }
 
 sub _reflog_message
@@ -569,19 +570,19 @@ sub _changed_parts
 	map { $_->[1] } grep { $p->[0]->{ $_->[0] } ne $p->[1]->{ $_->[0] } } @PART;
 }
 
-# What -n prints about the author and committer
+# Remember what to report about the author and committer.
 sub _note_head
 {
 	my ($self) = @_;
 	my $h = $self->{header_old};
 	foreach my $who (qw( author committer )) {
 		my ($old, $new) = map { from_bytes(_decode_line($h, $_->{$who})) } $h, $self->{new_header};
-		push @{ $self->{changes} }, diag('HEAD: %s: %#Q -> %#Q', $who, $old, $new) if $old ne $new;
+		push @{ $self->{changes} }, diag('HEAD: %s: %Q -> %Q', $who, $old, $new) if $old ne $new;
 	}
 }
 
 # Describe the new HEAD in the way that git commit does.
-sub _report
+sub _report_commit
 {
 	my ($self, $commit) = @_;
 	my ($ref, $status) = _try_git('', qw( symbolic-ref -q HEAD ));

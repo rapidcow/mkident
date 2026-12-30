@@ -13,7 +13,7 @@ use TestPaths qw( script_path );
 
 BEGIN {
 	plan skip_all => 'needs Unix files' if $^O eq 'MSWin32';
-	plan tests => 33;
+	plan tests => 34;
 }
 
 use RdKw::Rev::Ident::Output;
@@ -42,10 +42,21 @@ mkident(qw( -i Id.version:v2 a ));
 is((stat 'a')[1], $inode, 'a file that would not change is left alone');
 
 SKIP: {
-	eval { Time::HiRes::utime(1000.5, 2000.25, 'a'); } or skip 'no Time::HiRes::utime', 1;
+	eval { Time::HiRes::utime(1000.5, 2000.25, 'a'); } or skip 'no Time::HiRes::utime', 2;
 	mkident(qw( -ti Id.version:v2 -o b a ));
 	is((Time::HiRes::stat('b'))[9], 2000.25, '-t copies fractions of a second');
 	unlink 'b';
+	{
+		# Without a cp that works, we set the times.
+		mkdir 'bin';
+		spew('bin/cp', "#!/bin/sh\nexit 1\n");
+		chmod 0755, 'bin/cp';
+		local $ENV{PATH} = 'bin';
+		mkident(qw( -ti Id.version:v2 -o b a ));
+		is((Time::HiRes::stat('b'))[9], 2000.25, '... also without cp');
+		unlink 'b', 'bin/cp';
+		rmdir 'bin';
+	}
 	utime 1000, 2000, 'a';
 }
 mkident(qw( -ti Id.version:v3 -o b a ));
