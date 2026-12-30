@@ -1,12 +1,12 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_02 2026-12-30 10:34:41 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 use Exporter ();
@@ -235,7 +235,7 @@ sub unescape_unicode
 sub parse_ref
 {
 	my ($s) = @_;
-	$s =~ /\A([A-Za-z]+|_|git_[A-Za-z]+)((?:\.[A-Za-z]+)*)(?:\[([^\[\]]*)\])?\z/
+	$s =~ /\A(\w+)((?:\.[A-Za-z]+)*)(?:\[([^\[\]]*)\])?\z/
 		or return undef;
 	my ($name, $field, $slice) = ($1, $2, $3);
 	$field =~ s/\A\.//;

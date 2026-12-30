@@ -1,6 +1,18 @@
 Revision history for mkident
 
 
+0.00_02  2026-12-30  AI
+    * mkident: print what changed and what was written.  -q is
+      the old behavior.
+    * mkident -n: "Would write", with the targets of symbolic
+      links.  -n without -i and -I is no longer an error.
+    + mkident -v var=value: set a variable
+    + mkident -E name: set env_name from the environment
+    + mkident: /dev/null is not opened
+    * mkident -t: fix the times if cp(1) is not from GNU
+    * mkident -i: do not ignore other files if one of them is
+      the standard input
+
 0.00_01  2026-12-29  AI
     + mkident: ${_.atime}, ${_.mtime}, ${_.ctime} (with .date,
       .time, .zone, .datetime, .unixtime) and ${_.size}

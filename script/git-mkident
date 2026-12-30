@@ -1,12 +1,12 @@
 #!perl
-# $Id: git-mkident v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: git-mkident v0.00_02 2026-12-30 10:34:41 -0000 claude $
 
 use 5.008;
 use strict;
 use warnings;
 
 use version 0.9913;
-our $VERSION = '0.00_01';
+our $VERSION = '0.00_02';
 $VERSION = version->parse($VERSION);
 
 =head1 NAME
@@ -113,7 +113,8 @@ replaces the last commit, as C<git commit --amend> does.  See L</REWRITING HEAD>
 
 =item B<-n>
 
-As in L<mkident(1)>, print what would be written.  C<:path> is a file in the index,
+As in L<mkident(1)>, print what would be written.  In this and in the report without
+C<-n>, C<:path> is a file in the index,
 C<HEAD:path> is a file in HEAD, and C<HEAD> is the commit.  A value that changes in the
 same way in several of these places is printed once.  Times are those in the work tree.
 
@@ -175,7 +176,7 @@ If no file changed, it says what did:
     mkident: change author and committer time zones
     mkident: change author name and committer time
 
-This prints the branch, the new commit, and a diffstat from the old HEAD to the new one:
+After the report, this prints the branch, the new commit, and a diffstat from the old HEAD to the new one:
 
     [master 1a2b3c4] Fix the parser
      foo.c | 2 +-
