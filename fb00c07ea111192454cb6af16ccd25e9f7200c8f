@@ -1,1 +1,17 @@
 Claude-Session: https://claude.ai/code/session_01TkP1bx9jQtK5ejfDjDtZNE
+
+--prompt (my hand is oily)
+
+oh wait, so did a.date/time and c.date/time exist? s:( i was wondering.... hmmm.
+
+now that i think of it, the {date/time/datetime/unixtime/zone} vocabulary should be available to mtime/atime/ctime too. (they still default to unixtime of course. it can be more explicit to say mtime.unixtime than mtime, and mtime.unixtime[0] instead of mtime[0]. but it can be quite redundant.... :x))
+
+and of course different from the zone of author/committer info, these are derived from the current time zone (like how git ident is formed; except -0000 is UTC; this can be enforced by -Zs, s for stat.)
+
+and there is also `${git_ident.a.<...>}` that basically mimics `git var GIT_AUTHOR_IDENT`. it's the same exact interface, except the time is spontaneous.
+
+finally, `git_HEAD.<...>` *is* assignable. it affects the commit being mutated. so we have a lot more that can be modified...
+
+the same for `git_ident.c`. so `-I 'git_HEAD.c: ${git_ident.c}'` can be a way to explicitly specify our current behavior.
+
+also it should have been said that a and c are valid aliasable as author and committer ^^
