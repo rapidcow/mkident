@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:22:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -34,7 +34,7 @@ use RdKw::I18N::CodeSets::Functions qw( diag tagmsg to_fs un_argv );
 use RdKw::Rev::Ident qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take);
+	parse_ref take local_zone);
 use RdKw::Rev::Ident::Output;
 
 sub main
@@ -326,7 +326,8 @@ sub variable
 	return unless $name eq '_';
 	if (defined $field) {
 		exists $STAT{$field} or return;
-		return ($self->_stat($ctx->{file})->[$STAT{$field}], 'atom');
+		my $n = $self->_stat($ctx->{file})->[$STAT{$field}];
+		return $field eq 'size' ? ($n, 'atom') : ("$n " . local_zone($n), 'words');
 	}
 	$self->literal(Encode::encode('UTF-8', $ctx->{file}), 'path');
 }

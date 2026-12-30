@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_00 2026-12-30 00:22:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -88,6 +88,11 @@ empty parts and C<.>, and each C<..> with the part before it.
 
 Convert to a Unix time, and back to a date and a time.
 
+=item B<local_zone>( I<epoch> )
+
+The local time zone at that time.  This is C<-0000> if the zone is called
+C<UTC> or C<UCT>, and C<+0000> for any other zone that agrees with UTC.
+
 =back
 
 =head1 METHODS
@@ -126,7 +131,7 @@ use RdKw::I18N::CodeSets::Functions qw( diag );
 our @EXPORT_OK = qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take epoch from_epoch);
+	parse_ref take epoch from_epoch local_zone);
 
 my $OCTAL = qr/\\([0-3][0-7][0-7])/;
 
@@ -373,6 +378,18 @@ sub from_epoch
 	(sprintf('%04d-%02d-%02d', $y, $mo, $d),
 		sprintf('%02d:%02d:%02d', int($s / 3600), int($s / 60) % 60, $s % 60)
 		. (defined $frac ? ".$frac" : ''));
+}
+
+# Not every strftime has %z.
+sub local_zone
+{
+	my ($epoch) = @_;
+	my @t = localtime $epoch;
+	return '-0000' if POSIX::strftime('%Z', @t) =~ /\A(?:UTC|UCT)\z/;
+	my $offset = _days($t[5] + 1900, $t[4] + 1, $t[3]) * 86400
+		+ $t[2] * 3600 + $t[1] * 60 + $t[0] - $epoch;
+	my $min = int(abs($offset) / 60);
+	sprintf '%s%02d%02d', $offset < 0 ? '-' : '+', int($min / 60), $min % 60;
 }
 
 # Each checks a field and returns what to store.

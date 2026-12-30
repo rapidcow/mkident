@@ -5,7 +5,7 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 98;
+use Test::More tests => 104;
 
 use Encode qw( encode );
 use FindBin;
@@ -45,8 +45,18 @@ is_run([ qw( -072 -x Id.version -x _ a.c - ) ], '$Id$', 'v1:a.c::-:', 'files, in
 {
 	spew('st', '$Id: a/./b $ ');
 	utime 1000, 2000, 'st';
-	is_run([ '-x', 'Id.name', '-x', '${_.size} ${_.atime} ${_.mtime}', 'st' ], '', "a/./b\n13 1000 2000\n", 'the status of a file');
-	is_run([ qw( -x _.ctime st ) ], '', (stat 'st')[10] . "\n", '_.ctime');
+	is_run([ '-x', 'Id.name', '-x', '${_.size} ${_.atime} ${_.mtime}', 'st' ], '', "a/./b\n13 1000 -0000 2000 -0000\n", 'the status of a file');
+	is_run([ qw( -x _.ctime st ) ], '', (stat 'st')[10] . " -0000\n", '_.ctime');
+	{
+		local $ENV{TZ} = 'XST-5:30XDT,M3.2.0,M11.1.0';
+		utime 1000, 1720000000, 'st';
+		is_run([ qw( -x _.atime -x _.mtime[1] st ) ], '', "1000 +0530\n+0630\n", 'local time zones');
+		$ENV{TZ} = 'XST3:30';
+		is_run([ qw( -x _.atime st ) ], '', "1000 -0330\n", '... to the west');
+		$ENV{TZ} = 'GMT0';
+		is_run([ qw( -x _.atime st ) ], '', "1000 +0000\n", '... and GMT is not UTC');
+		utime 1000, 2000, 'st';
+	}
 	is_run([ qw( -x _[] -x Id.name[] .///./st ) ], '', "st\na/b\n", 'normalized paths');
 	is_run([ '-tiId.unixtime:${_.mtime}', 'st' ], '', '', 'the date from _.mtime');
 	is(join(' ', slurp('st'), (stat 'st')[9]), '$Id: a/./b 1970-01-01 00:33:20 -0000 $  2000', '... is what the file keeps');

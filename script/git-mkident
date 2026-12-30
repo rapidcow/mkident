@@ -1,5 +1,5 @@
 #!perl
-# $Id: git-mkident v0.00_00 2026-12-30 00:09:57 -0000 claude $
+# $Id: git-mkident v0.00_00 2026-12-30 00:22:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -71,6 +71,7 @@ F<.mailmap>.
     git_HEAD.a.datetime       the same
     git_HEAD.a.date         date
     git_HEAD.a.time         time
+    git_HEAD.a.zone         zone
     git_HEAD.a.n   .N       name
     git_HEAD.a.name .Name     the same
     git_HEAD.a.e   .E       mail address
@@ -134,9 +135,14 @@ in the work tree have been replaced.  Its other entries are kept.
 C<-w> edits the commit object.  The parents, the message, and the author's name and
 time are kept.  The tree is new, and so is the committer unless C<-p> is given.
 Signatures of the commit are removed, since they would be invalid.  No hooks are run.
-C<HEAD@{1}> is the old commit.  The reflog message is C<mkident: stamp> and the files
-that changed in HEAD, as paths from the top level in ASCII Perl strings, or their number
-if the list is longer than 64 KiB.
+C<HEAD@{1}> is the old commit.  The reflog message has the number of files that changed in HEAD, and
+the first three of them, as paths from the top level in ASCII Perl strings:
+
+    mkident: stamp 4 files: "a.c", "b.c", "c.c", etc.
+
+If no file changed, it says which time zones did:
+
+    mkident: change author and committer time zones
 
 This prints the branch, the new commit, and a diffstat from the old HEAD to the new one:
 
@@ -149,10 +155,9 @@ If HEAD points to a ref that is not a branch, the full name of the ref is printe
 HEAD is left alone if no file in it changes, and C<-Z> has nothing to change either.
 It is an error to use C<-w> during a merge, a cherry-pick, or a revert.
 
-If the last commit that modified a file is HEAD, C<git_HEAD.a> and C<git_HEAD.c> are
-the lines of the new commit.  Therefore C<${git_HEAD.c.datetime}> is the time that the
-new commit has, and C<-Z> affects it.  C<git_HEAD> itself is still the old
-commit, since a file cannot contain the name of its own commit.
+C<git_HEAD.a> and C<git_HEAD.c> are always the lines of a commit that exists.  If the
+last commit that modified a file is HEAD, they are the lines from before C<-w> and C<-Z>
+modify them.
 
 =head2 Time zones
 

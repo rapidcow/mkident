@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 83;
+	plan tests => 92;
 }
 
 $ENV{HOME} = $dir;
@@ -95,7 +95,7 @@ foreach (
 	[ 'c', 'A U Thor <author@example.com> 1000000100 +0100' ],
 	[ 'a[-2:]', '1000000000 -0600' ], [ 'a.t', '1000000000 -0600' ], [ 'a.t[0]', '1000000000' ],
 	[ 'a.t[1]', '-0600' ], [ 'a.unixtime', '1000000000 -0600' ],
-	[ 'a.i', '2001-09-08 19:46:40 -0600' ], [ 'a.date', '2001-09-08' ], [ 'a.time', '19:46:40' ],
+	[ 'a.i', '2001-09-08 19:46:40 -0600' ], [ 'a.date', '2001-09-08' ], [ 'a.time', '19:46:40' ], [ 'a.zone', '-0600' ],
 	[ 'a.datetime', '2001-09-08 19:46:40 -0600' ], [ 'c.i', '2001-09-09 02:48:20 +0100' ],
 	[ 'a.l', 'author' ], [ 'a.L', 'new' ], [ 'a.user', 'author' ], [ 'a.User', 'new' ],
 	[ 'a.n', 'A U Thor' ], [ 'a.Name', 'Mapped' ], [ 'a.e', 'author@example.com' ], [ 'a.Mail', 'new@example.org' ],
@@ -164,7 +164,7 @@ is(git(qw( rev-parse HEAD@{1} )), $second, '... and the old commit is in the ref
 {
 	my $head = git(qw( rev-parse HEAD ));
 	ok_run('-w again', '-w', @SET[2, 3], $f);
-	is(git(qw( log -g -1 --format=%gs )), 'mkident: stamp "sub dir/g"', '... has a reflog message');
+	is(git(qw( log -g -1 --format=%gs )), 'mkident: stamp 1 file: "sub dir/g"', '... has a reflog message');
 	is(git(qw( rev-parse HEAD )), $head, '... does nothing if nothing changes');
 }
 
@@ -174,10 +174,11 @@ is(git(qw( rev-parse HEAD@{1} )), $second, '... and the old commit is in the ref
 	ok_run('-wpZ', '-wpZ', '-i', 'Id.datetime:${git_HEAD.a.datetime}', $f);
 	like(header('author'), qr/ 1000001000 -0000\z/, '... turns +0000 into -0000');
 	like(header('committer'), qr/ 1100000000 \+0200\z/, '... and keeps other zones');
-	is(id($f), 'sub\040dir/g 2001-09-09 02:03:20 -0000', '... and the file has the new author line');
+	is(id($f), 'sub\040dir/g 2001-09-09 02:03:20 +0000', '... but git_HEAD is what HEAD had');
+	is(value('git_HEAD.a.zone', $f), '-0000', '... until it is written');
 	ok_run('-wZc', '-wZc', '-i', 'Id.datetime:${git_HEAD.c.datetime}', $f);
 	like(header('committer'), qr/ 1100000000 -0000\z/, '... uses UTC');
-	is(blob_id("HEAD:$f"), 'sub\040dir/g 2004-11-09 11:33:20 -0000', '... also in the file');
+	is(blob_id("HEAD:$f"), 'sub\040dir/g 2004-11-09 13:33:20 +0200', '... but not in the file');
 }
 ok_run('-w in UTC', '-w', '-i', 'Id.user:x', $f);
 like(header('committer'), qr/ -0000\z/, '... writes -0000');
@@ -185,6 +186,41 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 	local $ENV{TZ} = 'GMT0';
 	mkident('-w', '-i', 'Id.user:y', $f);
 	like(header('committer'), qr/ \+0000\z/, '... but +0000 for GMT');
+}
+
+# --- the reflog
+{
+	my $reflog = sub { git(qw( log -g -1 --format=%gs )); };
+	my $old = git(qw( rev-parse HEAD ));
+	local $ENV{GIT_COMMITTER_DATE} = '1100000000 +0000';
+	foreach (
+		[ '+0000', '+0000', '-wpZ', 'author and committer time zones' ],
+		[ '+0000', '+0000', '-wpZa', 'author time zone' ],
+		[ '+0100', '+0000', '-wpZ', 'committer time zone' ],
+		[ '-0000', '+0100', '-wZ', 'committer time zone' ],
+	) {
+		my ($author, $committer, $flag, $want) = @$_;
+		(my $raw = git(qw( cat-file commit HEAD ))) =~ s/^(author .*) \S+$/$1 $author/m;
+		$raw =~ s/^(committer .*) \S+$/$1 $committer/m;
+		my ($oid) = capture("$raw\n", qw( git hash-object -t commit -w --stdin ));
+		chomp $oid;
+		git(qw( update-ref HEAD ), $oid);
+		mkident($flag);
+		is($reflog->(), "mkident: change $want", "$flag of $author and $committer");
+	}
+	my @file = map { "$_.c" } qw( a b c d );
+	spew($_, '$Id$') foreach @file;
+	git('add', @file);
+	git(qw( commit -q -m files ));
+	foreach (
+		[ 2, '2 files: "a.c" and "b.c"' ], [ 3, '3 files: "a.c", "b.c", "c.c"' ],
+		[ 4, '4 files: "a.c", "b.c", "c.c", etc.' ],
+	) {
+		my ($n, $want) = @$_;
+		mkident('-w', '-i', "Id:$n", @file[0 .. $n - 1]);
+		is($reflog->(), "mkident: stamp $want", "the reflog of $n files");
+	}
+	git(qw( reset -q --hard ), $old);
 }
 
 # --- the report

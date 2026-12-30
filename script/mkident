@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_00 2026-12-30 00:09:57 -0000 claude $
+# $Id: mkident v0.00_00 2026-12-30 00:22:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -132,8 +132,9 @@ input.  Its parts are those of C<.name>, so C<_[]> is the normalized name.
 
 =item B<_.ctime>
 
-The access, modification, and status change times of the current file, in whole
-seconds of Unix time.
+The access, modification, and status change times of the current file.  The parts are
+the Unix time in whole seconds and the local time zone at that time, as in
+C<.unixtime>.  The zone is C<-0000> if it is called C<UTC> or C<UCT>.
 
 =item B<_.size>
 

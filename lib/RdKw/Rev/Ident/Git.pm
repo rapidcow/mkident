@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Git;
-# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-30 00:09:57 -0000 claude $
+# $Id: Rev/Ident/Git.pm v0.00_00 2026-12-30 00:22:04 -0000 claude $
 
 use 5.008;
 use strict;
@@ -32,10 +32,9 @@ use Encode ();
 use Fcntl qw( O_CREAT O_EXCL O_WRONLY );
 use File::Spec;
 use IPC::Open2 qw( open2 );
-use POSIX qw( strftime );
 
 use RdKw::I18N::CodeSets::Functions qw( diag qq_ascii to_fs );
-use RdKw::Rev::Ident qw( from_bytes from_epoch );
+use RdKw::Rev::Ident qw( from_bytes from_epoch local_zone );
 use RdKw::Rev::Ident::Output;
 
 sub usage
@@ -206,10 +205,7 @@ sub _person
 {
 	my ($self, $file, $who) = @_;
 	my $oid = $self->_last_commit($file);
-	# With -w, HEAD is about to change, and its new lines are what the
-	# file should have.
-	my $h = defined $self->{head} && $oid eq $self->{head} ? $self->{new_header}
-		: ($self->{header}->{$oid} ||= _header(_git('', qw( cat-file commit ), $oid)));
+	my $h = $self->{header}->{$oid} ||= _header(_git('', qw( cat-file commit ), $oid));
 	my $line = $h->{$who};
 	if (defined $h->{encoding} && (my $enc = Encode::find_encoding($h->{encoding}))) {
 		$line = Encode::encode('UTF-8', $enc->decode($line));
@@ -252,10 +248,11 @@ sub variable
 
 	my ($who, $f) = ($field =~ /\A([ac])(?:\.([A-Za-z]+))?\z/) or return;
 	$f = $LONG{$f} if defined $f && exists $LONG{$f};
-	!defined $f || $f =~ /\A(?:[tinelNEL]|date|time)\z/ or return;
+	!defined $f || $f =~ /\A(?:[tinelNEL]|date|time|zone)\z/ or return;
 	my $p = $self->_person($file, $who eq 'a' ? 'author' : 'committer');
 	defined $f or return $self->literal($p->{line}, 'words');
 	return ("$p->{epoch} $p->{zone}", 'words') if $f eq 't';
+	return ($p->{zone}, 'atom') if $f eq 'zone';
 	if ($f =~ /\A(?:i|date|time)\z/) {
 		my ($date, $time) = from_epoch($p->{epoch}, $p->{zone});
 		return $f eq 'date' ? ($date, 'atom') : $f eq 'time' ? ($time, 'atom')
@@ -270,8 +267,8 @@ sub variable
 
 # --- writing
 
-# Fix the new author and committer of HEAD now, so that the files can have the
-# same time as the commit.
+# Decide on the new author and committer of HEAD.  Variables still read the old
+# ones.
 sub _plan_head
 {
 	my ($self) = @_;
@@ -316,7 +313,7 @@ sub _committer
 	my $utc = $zulu;
 	if (!$utc && $line =~ / ([0-9]+) \+0000\z/) {
 		$utc = defined $given && length $given ? ($given =~ /-0000\s*\z/)
-			: (strftime('%Z', localtime $1) =~ /\A(?:UTC|UCT)\z/);
+			: local_zone($1) eq '-0000';
 	}
 	$line =~ s/ [-+][0-9]{4}\z/ -0000/ if $utc;
 	$line;
@@ -389,7 +386,7 @@ sub do_write
 	my $lock = $entry{index} ? $self->_lock_index($entry{index}) : undef;
 
 	# From here on, there are only renames.
-	_git('', qw( update-ref -m ), _reflog_message(map { $_->[2] } @{ $entry{HEAD} || [] }),
+	_git('', qw( update-ref -m ), $self->_reflog_message(map { $_->[2] } @{ $entry{HEAD} || [] }),
 		'HEAD', $commit, $self->{head})
 		if defined $commit;
 	$_->commit foreach @out;
@@ -407,16 +404,20 @@ sub do_write
 	$self->_report($commit) if defined $commit;
 }
 
-# This is one argument of a command, and Linux allows 128 KiB for that.
-my $MAX_MESSAGE = 65536;
-
 sub _reflog_message
 {
-	my (@name) = @_;
-	@name or return 'mkident: change time zones';
-	my $mesg = 'mkident: stamp ' . join ', ', map { qq_ascii(from_bytes($_)) } @name;
-	length $mesg <= $MAX_MESSAGE ? $mesg
-		: sprintf 'mkident: stamp %d files', scalar @name;
+	my ($self, @name) = @_;
+	if (@name) {
+		my @q = map { qq_ascii(from_bytes($_)) } @name > 3 ? @name[0 .. 2] : @name;
+		return sprintf 'mkident: stamp %d file%s: %s', scalar @name, @name == 1 ? '' : 's',
+			@q == 2 ? "$q[0] and $q[1]" : join ', ', @q, @name > 3 ? 'etc.' : ();
+	}
+	my ($old, $new) = map {
+		my $h = $_;
+		+{ map { $_ => ($h->{$_} =~ / ([-+][0-9]{4})\z/) ? $1 : '' } qw( author committer ) };
+	} @{$self}{qw( header_old new_header )};
+	my @who = grep { $old->{$_} ne $new->{$_} } qw( author committer );
+	'mkident: change ' . join(' and ', @who) . ' time zone' . (@who > 1 ? 's' : '');
 }
 
 # Describe the new HEAD in the way that git commit does.
