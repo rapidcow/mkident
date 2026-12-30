@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::Output;
-# $Id: Rev/Ident/Output.pm v0.00_01 2026-12-30 00:58:49 -0000 claude $
+# $Id: Rev/Ident/Output.pm v0.00_01 2026-12-30 04:11:26 -0600 gemini $
 
 use 5.008;
 use strict;
@@ -219,8 +219,9 @@ sub _set_mtime
 	return if @want && @have && $want[8] == $have[8] && $want[9] == $have[9];
 	# Old versions of Time::HiRes have no utime, and it dies if the system has
 	# none.
-	my $ok = @want && (eval { Time::HiRes::utime(@want[8, 9], $tmp); }
-		|| utime(@want[8, 9], $tmp));
+	# Time::HiRes::utime has prototype ($$@), so pass scalars, not a slice.
+	my $ok = @want && (eval { Time::HiRes::utime($want[8], $want[9], $tmp); }
+		|| utime($want[8], $want[9], $tmp));
 	$ok or die diag("cannot copy the times of %q: %m", $self->{name}) . "\n";
 }
 
