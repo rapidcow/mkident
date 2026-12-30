@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:22:04 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_00 2026-12-30 00:42:26 -0000 claude $
 
 use 5.008;
 use strict;
@@ -34,7 +34,7 @@ use RdKw::I18N::CodeSets::Functions qw( diag tagmsg to_fs un_argv );
 use RdKw::Rev::Ident qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take local_zone);
+	parse_ref take from_epoch local_zone);
 use RdKw::Rev::Ident::Output;
 
 sub main
@@ -84,7 +84,7 @@ sub _init_std
 sub usage
 {
 	my ($class, $prog) = @_;
-	my $common = '[-C codeset]... [-0[octal]] [-e]';
+	my $common = '[-C codeset]... [-0[octal]] [-e] [-Zs]';
 	<<EOF;
 usage: $prog $common [-o -|-o file] [-x|-X keyword]... [--] [file]...
        $prog $common [-o -|-o file] [-nt] [-i|-I keyword[:value]]... [--] [file]...
@@ -155,8 +155,22 @@ sub parse_opts
 	@args;
 }
 
-# For subclasses: an option that takes the rest of its argument
-sub parse_flag { 0; }
+# -Z takes nothing but the letters glued to it.
+sub parse_flag
+{
+	my ($self, $c, $rest) = @_;
+	return 0 unless $c eq 'Z';
+	my ($letters, $default) = $self->zulu_flags;
+	my $who = length $$rest ? $$rest : $default;
+	$$rest = '';
+	$who =~ /\A[$letters]+\z/
+		or _usage(diag("-Z %q should be one or more of these letters: %s", $who, $letters));
+	$self->{zulu}->{$_} = 1 foreach split //, $who;
+	1;
+}
+
+# The letters that -Z accepts, and what it means without any
+sub zulu_flags { ('s', ''); }
 
 sub run
 {
@@ -241,8 +255,7 @@ sub _parse_keyword
 	my $ref = parse_ref($r{label})
 		or _usage(diag("%q should be a keyword", $r{label}));
 	if ($ref->{name} =~ /_/) {
-		$self->{write}
-			and _usage(diag("%q should be a keyword, since variables are read-only", $r{label}));
+		$self->check_assign($ref, $r{label}) if $self->{write};
 	} else {
 		defined $ref->{field} && !RdKw::Rev::Ident->kind($ref->{field})
 			and _usage(diag("unknown field %q", $r{label}));
@@ -250,6 +263,13 @@ sub _parse_keyword
 			and _usage(diag("%q should name a field before the slice", $r{label}));
 	}
 	+{ %r, ref => $ref };
+}
+
+# Variables are read-only here.
+sub check_assign
+{
+	my ($self, $ref, $label) = @_;
+	_usage(diag("%q should be a keyword, since this variable is read-only", $label));
 }
 
 # --- input
@@ -317,6 +337,18 @@ sub literal
 	(escape(from_bytes($bytes, 1), $kind, $self->{ascii}), $kind);
 }
 
+# The value and kind of a field of a time, or nothing if there is no such field
+sub time_value
+{
+	my ($epoch, $zone, $field) = @_;
+	return ("$epoch $zone", 'words') if $field eq 'unixtime';
+	return ($zone, 'atom') if $field eq 'zone';
+	return unless $field =~ /\A(?:date|time|datetime)\z/;
+	my ($date, $time) = from_epoch($epoch, $zone);
+	$field eq 'date' ? ($date, 'atom') : $field eq 'time' ? ($time, 'atom')
+		: ("$date $time $zone", 'words');
+}
+
 my %STAT = (size => 7, atime => 8, mtime => 9, ctime => 10);
 
 # The value and kind of a variable, or nothing if there is no such variable
@@ -325,9 +357,12 @@ sub variable
 	my ($self, $ctx, $name, $field) = @_;
 	return unless $name eq '_';
 	if (defined $field) {
-		exists $STAT{$field} or return;
-		my $n = $self->_stat($ctx->{file})->[$STAT{$field}];
-		return $field eq 'size' ? ($n, 'atom') : ("$n " . local_zone($n), 'words');
+		my ($what, $f) = split /\./, $field, 2;
+		exists $STAT{$what} or return;
+		my $n = $self->_stat($ctx->{file})->[$STAT{$what}];
+		return defined $f ? () : ($n, 'atom') if $what eq 'size';
+		return time_value($n, $self->{zulu}->{s} ? '-0000' : local_zone($n),
+			defined $f ? $f : 'unixtime');
 	}
 	$self->literal(Encode::encode('UTF-8', $ctx->{file}), 'path');
 }

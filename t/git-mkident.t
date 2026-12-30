@@ -18,7 +18,7 @@ my $dir = enter();
 	my ($out) = capture('', qw( git version ));
 	$out =~ /\Agit version ([0-9]+)\.([0-9]+)/ && ($1 > 2 || $1 == 2 && $2 >= 13)
 		or plan skip_all => 'git 2.13 or later is not installed';
-	plan tests => 92;
+	plan tests => 123;
 }
 
 $ENV{HOME} = $dir;
@@ -51,6 +51,7 @@ sub dry_run
 {
 	my $out = ok_run(@_);
 	$out =~ s/^.*: [am]time: .*\n//mg;
+	$out =~ s/^HEAD: committer: .*\n//mg;
 	$out;
 }
 sub commit
@@ -104,6 +105,16 @@ foreach (
 	is(value("git_HEAD.$field", $f), $want, "git_HEAD.$field");
 }
 is(value('_', $f), 'sub\040dir/g', '_ is as in mkident');
+is(value('git_HEAD.author.date', $f), '2001-09-08', 'author is a');
+is(value('git_HEAD.committer', $f), 'A U Thor <author@example.com> 1000000100 +0100', 'committer is c');
+{
+	local $ENV{GIT_AUTHOR_DATE} = '1200000000 +0530';
+	is(value('git_ident.a', $f), 'A U Thor <author@example.com> 1200000000 +0530', 'git_ident.a');
+	is(value('git_ident.author.datetime'), '2008-01-11 02:50:00 +0530', '... has fields, and needs no file');
+	is(value('git_ident.a.N'), 'Mapped', '... and the .mailmap');
+	like(value('git_ident.c.t'), qr/\A[0-9]{10} -0000\z/, 'git_ident.c is in UTC');
+	like(value('git_ident'), qr/unknown variable/, 'git_ident alone');
+}
 chdir 'sub dir' or die;
 is(value('git_name', 'g'), 'sub\040dir/g', 'git_name from a subdirectory');
 is(value('git_HEAD', 'g'), $first, 'git_HEAD from a subdirectory');
@@ -220,6 +231,59 @@ like(header('committer'), qr/ -0000\z/, '... writes -0000');
 		mkident('-w', '-i', "Id:$n", @file[0 .. $n - 1]);
 		is($reflog->(), "mkident: stamp $want", "the reflog of $n files");
 	}
+	git(qw( reset -q --hard ), $old);
+}
+
+# --- assignments to git_HEAD
+{
+	my $old = git(qw( rev-parse HEAD ));
+	local $ENV{GIT_COMMITTER_DATE} = '1300000000 +0200';
+	my $ME = 'A U Thor <author@example.com>';
+	my ($A, $C) = ("$ME 1000000000 -0600", "$ME 1000000100 +0100");
+	my $set = sub {
+		my @args = @_;
+		mkident('-w', '-i', "git_HEAD.a:$A", '-i', "git_HEAD.c:$C");
+		my (undef, $err, $status) = mkident(@args);
+		$status eq '0' ? join("\n", header('author'), header('committer'),
+			git(qw( log -g -1 --format=%gs ))) : $err;
+	};
+	foreach (
+		[ [ 'git_HEAD.author.name:X Y' ], 'X Y <author@example.com> 1000000000 -0600', "$ME 1300000000 +0200",
+			'author name and committer time zone' ],
+		[ [ 'git_HEAD.c.time:00:00:00' ], $A, "$ME 999990000 +0100", 'committer time' ],
+		[ [ 'git_HEAD.c.unixtime[1]:+0530' ], $A, "$ME 1000000100 +0530", 'committer time zone' ],
+		[ [ 'git_HEAD.c:${git_ident.c}' ], $A, "$ME 1300000000 +0200", 'committer time and time zone' ],
+		[ [ 'git_HEAD.a.user:me', 'git_HEAD.a.n[-1]:Z', 'git_HEAD.c.t:${git_HEAD.a.t}' ],
+			'A U Z <me@example.com> 1000000000 -0600', "$ME 1000000000 -0600",
+			'author name and email and committer time and time zone' ],
+		[ [ 'git_HEAD.a.t:5 +0000', 'git_HEAD.c.t:5 +0000' ], "$ME 5 +0000", "$ME 5 +0000",
+			'author and committer times and time zones' ],
+	) {
+		my ($refs, @want) = @$_;
+		$want[2] = "mkident: change $want[2]";
+		is($set->('-w', map { ('-i', $_) } @$refs), join("\n", @want), "@$refs");
+	}
+	like($set->(qw( -wZa -i git_HEAD.a.zone:+0100 )), qr/ -0000\n/, '-Z applies after an assignment');
+	like($set->(qw( -wp -i git_HEAD.a.n:X -i git_HEAD.c.n:X )), qr/\A\Q$A\E\n\Q$C\E\n/, '-p undoes assignments');
+	is(git(qw( rev-parse HEAD^{tree} )), git('rev-parse', "$old^{tree}"), '... and the files are the same');
+
+	foreach (
+		[ 'git_HEAD.a.n:x<y', qr/should not contain/ ], [ 'git_HEAD.a:x', qr/should be a name/ ],
+		[ 'git_HEAD.a.t:1.5 +0000', qr/whole number/ ], [ 'git_HEAD.a.t:-5 +0000', qr/not negative/ ],
+		[ 'git_HEAD.a.n:a\\012b', qr/should not contain/ ],
+		[ 'git_HEAD.a.date:${Id.date}', qr/should have a file/ ], [ 'git_HEAD.a.date:${_.mtime.date}', qr/should have a file/ ],
+	) {
+		like($set->('-w', '-i', $_->[0]), $_->[1], "invalid: $_->[0]");
+	}
+	like($set->('-w', '-i', 'git_HEAD.a.n:${_}', $f, 'other'), qr/same for all files/, 'files that disagree');
+	like($set->('-w', '-i', 'git_HEAD.a.n:${git_name[-1]}', $f), qr/\Ag </, 'a value from a file');
+	foreach ([ qw( -i git_HEAD.a.n:x ) ], [ qw( -wi git_HEAD:x ) ], [ qw( -wi git_HEAD.a.N:x ) ], [ qw( -wi git_ident.a:x ) ]) {
+		is((mkident(@$_))[2], 2, "usage: @$_");
+	}
+	$set->('-w', '-i', 'Id.user:q', '-i', 'git_HEAD.a.n:Q', $f);
+	is(join(' ', header('author'), id($f) =~ /(\S+)\z/), 'Q <author@example.com> 1000000000 -0600 q', 'a keyword and git_HEAD');
+	is((mkident('-wn', '-i', 'git_HEAD.a.n:R', '-i', 'git_HEAD.c:${git_HEAD.c}'))[0], 'HEAD: author: "Q <author\@example.com> 1000000000 -0600"'
+		. ' -> "R <author\@example.com> 1000000000 -0600"' . "\nwould write HEAD\n", '-n prints the author');
 	git(qw( reset -q --hard ), $old);
 }
 

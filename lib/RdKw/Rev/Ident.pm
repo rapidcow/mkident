@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident;
-# $Id: Rev/Ident.pm v0.00_00 2026-12-30 00:22:04 -0000 claude $
+# $Id: Rev/Ident.pm v0.00_00 2026-12-30 00:42:26 -0000 claude $
 
 use 5.008;
 use strict;
@@ -82,6 +82,10 @@ The part of a value that I<slice> (C<1:-1>) selects.  The I<kind> is
 C<path>, C<words>, or C<chars>.  The empty slice normalizes a path: it removes
 empty parts and C<.>, and each C<..> with the part before it.
 
+=item B<put>( I<value>, I<kind>, I<slice>, I<new> )
+
+The value with that part replaced.
+
 =item B<epoch>( I<date>, I<time>, I<zone> )
 
 =item B<from_epoch>( I<epoch>, I<zone> )
@@ -131,7 +135,7 @@ use RdKw::I18N::CodeSets::Functions qw( diag );
 our @EXPORT_OK = qw(
 	keywords find_keyword
 	from_bytes to_bytes escape unescape_unicode
-	parse_ref take epoch from_epoch local_zone);
+	parse_ref take put epoch from_epoch local_zone);
 
 my $OCTAL = qr/\\([0-3][0-7][0-7])/;
 
@@ -308,6 +312,23 @@ sub take
 	my @part = _split($s, $kind);
 	my ($from, $n) = _range($slice, scalar @part);
 	$n ? join($GLUE{$kind}, @part[$from .. $from + $n - 1]) : '';
+}
+
+sub put
+{
+	my ($s, $kind, $slice, $new) = @_;
+	$new = _normpath($new) if $kind eq 'path' && $slice eq '';
+	my @part = _split($s, $kind);
+	my ($from, $n, undef, $one) = _range($slice, scalar @part);
+	# The first and the last word of an empty text are the word to add.
+	$from = 0 if $one && !@part && $from == -1;
+	$from >= 0 && $from <= @part
+		or die diag("index %q should be in range", "[$slice]") . "\n";
+	my @new = _split($new, $kind);
+	$one && @new > 1
+		and die diag("%q should be a single part for index %q", $new, "[$slice]") . "\n";
+	splice @part, $from, $n, @new;
+	join $GLUE{$kind}, @part;
 }
 
 # Days since 1970-01-01 in the proleptic Gregorian calendar, and back.  Years
@@ -496,18 +517,7 @@ sub assign
 	if ($field eq 'datetime' || $field eq 'unixtime') {
 		$self->_assign_time($field, defined $slice ? $slice : '', $value);
 	} elsif (defined $slice) {
-		$value = _normpath($value) if $kind eq 'path' && $slice eq '';
-		my @part = _split($self->{$field}, $kind);
-		my ($from, $n, undef, $one) = _range($slice, scalar @part);
-		# The first and the last word of an empty text are the word to add.
-		$from = 0 if $one && !@part && $from == -1;
-		$from >= 0 && $from <= @part
-			or die diag("index %q should be in range", "[$slice]") . "\n";
-		my @new = _split($value, $kind);
-		$one && @new > 1
-			and die diag("%q should be a single part for index %q", $value, "[$slice]") . "\n";
-		splice @part, $from, $n, @new;
-		$self->{$field} = join $GLUE{$kind}, @part;
+		$self->{$field} = put($self->{$field}, $kind, $slice, $value);
 	} elsif (length $value && $CHECK{$field}) {
 		$self->{$field} = $CHECK{$field}->($value);
 	} else {

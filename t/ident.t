@@ -5,11 +5,11 @@
 use utf8;
 use strict;
 use warnings;
-use Test::More tests => 101;
+use Test::More tests => 103;
 
 use RdKw::Rev::Ident qw(
 	keywords find_keyword from_bytes to_bytes escape unescape_unicode
-	take epoch from_epoch);
+	take put epoch from_epoch);
 
 my $CLASS = 'RdKw::Rev::Ident';
 my $VALUE = 'a/b/c.pm v0.01_00 2026-12-29 08:35:28 -0600 me  and	you';
@@ -56,6 +56,8 @@ foreach (
 	my ($path, $want) = @$_;
 	is(take($path, 'path', ''), $want, "`$path' is normalized");
 }
+is(put('a b c', 'words', '1:', 'x y z'), 'a x y z', 'put');
+is(put('a/b', 'path', 1, 'c'), 'a/c', '... in a path');
 is(take('./a//b', 'path', ':'), './a//b', '... but [:] keeps all parts');
 is($CLASS->parse('x')->assign('name', '', './a//b')->format, 'a/b 1970-01-01 00:00:00 -0000', 'write .name[]');
 is(get(datetime => undef, ''), '1970-01-01 00:00:00 -0000', 'the default time');
