@@ -239,7 +239,7 @@ fails([ qw( -x Rev -- a.c -0 ) ], '', qr/cannot read `-0'/, 1, '... but not afte
 is_run([ qw( - -V ${_} ) ], '', "-\n", '- is a file');
 {
 	my ($v) = mkident('', '-V');
-	like($v, qr/\Amkident [0-9._]+\n\z/, '-V alone is the version');
+	like($v, qr/\A[0-9._]+\n\z/, '-V alone is the version');
 	is((mkident('', qw( --version )))[0], $v, '... as is --version');
 	chomp $v;
 	is((mkident('', '-V', '', '-0'))[0], "$v\0", '... and -V "", with the separator');

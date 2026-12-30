@@ -1,5 +1,5 @@
 #!perl
-# $Id: mkident v0.00_03 2026-12-30 14:38:11 -0000 claude $
+# $Id: mkident v0.00_03 2026-12-30 14:40:06 -0000 claude $
 
 use 5.008;
 use strict;
@@ -312,7 +312,7 @@ and combined with C<-x> and C<-X>.
 
 =item B<-V>, B<-V> C<"">, B<--version>
 
-Print the version, as a record.  C<-V> must come before another option or at the end.
+Print the version number, as a record.  C<-V> must come before another option or at the end.
 
 =back
 

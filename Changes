@@ -4,7 +4,8 @@ Revision history for mkident
 0.00_03  2026-12-30  AI
     * mkident -x, -X: print all keywords with that name, and no
       variables or templates.  Those are for -V.
-    + mkident -V template.  -V alone is still the version.
+    + mkident -V template.  -V alone is still the version, but
+      without the name of the program.
     + mkident: ${Id1}, ${Id-1}: another keyword with that name
     + mkident: ${Id,}, ${Id0,1}: several, as separate records;
       ${Id:}: several, separated by spaces

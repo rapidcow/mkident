@@ -1,5 +1,5 @@
 package RdKw::Rev::Ident::App;
-# $Id: Rev/Ident/App.pm v0.00_03 2026-12-30 14:38:11 -0000 claude $
+# $Id: Rev/Ident/App.pm v0.00_03 2026-12-30 14:40:06 -0000 claude $
 
 use 5.008;
 use strict;
@@ -207,7 +207,7 @@ sub run
 		return 0;
 	}
 	if ($opt->{V}) {
-		_print(Encode::encode('UTF-8', "$self->{prog} $VERSION") . $self->{sep});
+		_print(Encode::encode('UTF-8', "$VERSION") . $self->{sep});
 		return 0;
 	}
 
