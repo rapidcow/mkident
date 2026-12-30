@@ -13,3 +13,10 @@ also slightly redundant flags should be OK. so when i say `-i -Zaac` it should m
 * TZ has offset 0 + -Zi => -0000 in git_ident.a.zone
 * git HEAD author has offset 0 + -Za => -0000 on amend.
 * git HEAD committer has offset 0 + -Zc => -0000 on amend.
+
+--
+
+in hind sight i don't mind a/c being the default
+too much; but that may be a bit biased.  (who knows
+if i'd be forced to live in the UK someday!)  but
+claude took it the hint.  which might be good... ;)
